@@ -1,0 +1,160 @@
+# The stateless extractor
+
+`gremlins extractor` is a second front end over the same pipeline the job
+service runs. It exists for embedders that must not persist document plaintext
+anywhere outside their own keys, such as a sandboxed DMS unit. It takes bytes
+in and returns an extraction out. It keeps no Redis, no access keys, no
+webhooks and no blob store.
+
+```
+gremlins extractor [--stdio | --socket PATH] [--max-documents N] [--require-tmpfs]
+                   [--tmpdir DIR] [--settings-policy safe|all|none]
+                   [--default-converter NAME] [--log-level LEVEL]
+```
+
+The extractor imports only the standard library and Gremlins core. The
+`extractor` Docker target (`docker build --target extractor .`) installs
+`.[pdf,thumbnails,text]` only, with no FastAPI, uvicorn, Redis client or
+LlamaParse. `tests/unit/test_core_boundary.py` enforces this.
+
+## Process model
+
+- **Warm and sequential.** One process handles one request at a time.
+  - It keeps loaded code and models, such as spaCy pipelines.
+  - It keeps nothing about documents between requests.
+  - Run a pool of processes for concurrency.
+- **Recycling.** After `--max-documents N` extract requests, the process
+  finishes the current response and exits 0.
+  - Failed extractions count toward N.
+  - `hello` does not.
+- **Temp files.** Each request runs in a fresh directory under
+  `--tmpdir` / `$GREMLINS_TMPDIR`.
+  - For the duration of the request, that directory is the process temp dir
+    (`tempfile.tempdir` and `TMPDIR`), so library temp files land there.
+  - The directory is removed *before* the response is written.
+  - If removal fails, the process answers with a `TempCleanupError` and exits 1.
+- **`--require-tmpfs`.** The process refuses to start (exit 2) unless the
+  temp dir is on `tmpfs` or `ramfs`, as read from `/proc/mounts`. Use it in
+  production. Without the flag, a disk-backed temp dir only logs a warning.
+- **No image store.** Extracted images come back in the response (see
+  `images` below).
+- **Logs go to stderr.** Components must never log document text.
+- **stdout is for frames only.** In stdio mode the process moves the real
+  stdin/stdout aside at startup.
+  - fd 1 then points at stderr and fd 0 at `/dev/null`.
+  - A stray `print()` or progress bar cannot corrupt the frame stream.
+- **Deadlines and resource limits belong to the caller.** Kill the process;
+  use cgroups. SIGTERM unwinds through the request's temp-dir cleanup.
+- **Security defaults.**
+  - Only registered component names resolve, never dotted class paths.
+  - Per-request settings follow the `safe` policy: no secrets, and no
+    URL/host/endpoint fields. It is the same check the service applies
+    (`gremlins.policy.check_settings`).
+  - Parser endpoints come from the environment, not from requests.
+
+## Wire protocol
+
+Stdio and Unix sockets use the same framing. Binary data is never
+base64-encoded.
+
+```
+frame   := u32be header_len · header (UTF-8 JSON object) · part*
+header  := {"id": str, "op": str, ..., "parts": [{"name": str, "length": int, "type": str}]}
+```
+
+Parts follow the header in the order the header lists them. A response echoes
+the request's `id`.
+
+`gremlins/extractor/protocol.py` uses only the standard library. You can
+vendor it, or use `gremlins.extractor.ExtractorClient`:
+
+```python
+from gremlins.extractor import ExtractorClient, ExtractorError
+
+with ExtractorClient.spawn(["--max-documents", "100"]) as client:
+    client.hello()
+    try:
+        result = client.extract(pdf_bytes, "application/pdf", filename="a.pdf")
+    except ExtractorError as e:
+        e.transient, e.code, e.diagnostics
+    result.export, result.diagnostics, result.images, result.converted_pdf
+```
+
+### Requests
+
+| op | header fields | parts |
+|---|---|---|
+| `hello` | none | none |
+| `extract` | `mime_type`, `filename?`, `title?`, `document_id?`, `options?` | `input` |
+| `shutdown` | none | none |
+
+`options` has the same shape as the service's job options. It is parsed by
+`PipelineOptions.from_dict`:
+
+| field | type | default |
+|---|---|---|
+| `parser` | string | route by file type |
+| `converter` | string | `--default-converter` |
+| `enrichers` | list of strings | `[]` |
+| `thumbnail` / `thumbnailer` | bool / string | `false` / route by file type |
+| `settings` | `{component: {setting: value}}` | `{}` |
+| `parser_kwargs` | object | `{}` |
+
+Unknown fields are rejected.
+
+### Responses
+
+`hello` returns:
+
+```json
+{"ok": true, "version": "0.1.0", "protocol": 1, "pid": 4242, "components": {"parsers": […], …}}
+```
+
+`extract` success returns this header:
+
+```json
+{"ok": true, "parser": "docling", "converted_by": null, "enrichers_applied": [],
+ "diagnostics": [], "provenance": null, "warnings": [], "timings": {"parse": 1.9}}
+```
+
+It carries these parts:
+
+| part | type | when |
+|---|---|---|
+| `export` | `application/json` | always: the `OpenContractDocExport` |
+| `thumbnail` | `image/png` / `image/jpeg` | when requested and rendered |
+| `converted_pdf` | `application/pdf` | when a converter ran |
+
+Any failure returns this header, and the process keeps serving:
+
+```json
+{"ok": false,
+ "error": {"type": "DocumentParsingError", "message": "…", "transient": false, "code": "encrypted"},
+ "diagnostics": []}
+```
+
+- `transient` comes from `gremlins.classify_error`. The job worker makes its
+  retry decisions with the same function.
+- `code` is a diagnostic code such as `encrypted`, `corrupt` or `unsupported`,
+  when the failing component set one.
+- Requests that are well framed but malformed (a missing `input` part, an
+  unknown op, bad options) get `ok: false` with `transient: false`.
+- Frames the process cannot parse get one `ProtocolError` response, and then
+  the connection closes, because the stream is no longer aligned.
+
+## Running it
+
+```bash
+# Local, stdio:
+gremlins extractor --stdio
+
+# Container, stdio, tmpfs temp dir:
+docker build --target extractor -t gremlins-extractor .
+docker run -i --rm --read-only --tmpfs /tmp gremlins-extractor          # --stdio --require-tmpfs
+
+# Compose (Unix socket in the extractor-socket volume):
+docker compose --profile extractor up --build
+```
+
+Parser endpoints (`DOCLING_PARSER_SERVICE_URL` and so on) come from the
+environment, as in the service. See [components.md](components.md).

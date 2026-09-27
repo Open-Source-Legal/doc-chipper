@@ -1,0 +1,215 @@
+"""The extractor request loop, driven in-process over a socketpair."""
+
+import json
+import os
+import tempfile
+
+import pytest
+
+import gremlins
+from gremlins.extractor.client import ExtractorError
+from gremlins.extractor.protocol import Part, encode_frame, read_frame
+from gremlins.extractor.server import ExtractorConfig
+
+PARAGRAPHS = {"settings": {"text": {"chunkers": [{"name": "paragraph"}]}}}
+
+
+def test_hello_extract_shutdown(run_extractor):
+    running = run_extractor()
+    client = running.client
+
+    hello = client.hello()
+    assert hello["ok"] is True
+    assert hello["version"] == gremlins.__version__
+    assert hello["protocol"] == 1
+    assert hello["pid"] == os.getpid()
+    assert "text" in {c["name"] for c in hello["components"]["parsers"]}
+
+    result = client.extract(b"One.\n\nTwo.", "text/plain", filename="a.txt", options=PARAGRAPHS)
+    assert result.header["parser"] == "text"
+    assert result.export["content"] == "One.\n\nTwo."
+    assert len(result.export["labelled_text"]) == 2
+    assert result.thumbnail is None and result.converted_pdf is None
+    assert result.diagnostics == [] and result.warnings == []
+    assert "parse" in result.header["timings"]
+
+    client.shutdown()
+    assert running.finished()
+    assert running.extractor.exit_code == 0
+
+
+def test_extract_returns_thumbnail_and_converted_pdf_parts(run_extractor):
+    client = run_extractor().client
+    result = client.extract(
+        b"legacy word bytes",
+        "application/msword",
+        filename="old.doc",
+        options={
+            "converter": "stubpdf",
+            "parser": "echo",
+            "thumbnail": True,
+            "thumbnailer": "stubpng",
+        },
+    )
+    assert result.header["converted_by"] == "stubpdf"
+    assert result.converted_pdf is not None and result.converted_pdf.startswith(b"%PDF")
+    assert result.thumbnail is not None
+    assert result.thumbnail.data == b"\x89PNG-stub"
+    assert result.thumbnail.type == "image/png"
+
+
+def test_default_converter_applies_when_request_names_none(run_extractor):
+    client = run_extractor(default_converter="stubpdf").client
+    result = client.extract(
+        b"x", "application/msword", filename="a.doc", options={"parser": "echo"}
+    )
+    assert result.header["converted_by"] == "stubpdf"
+
+
+def test_permanent_error_carries_code_and_process_keeps_serving(run_extractor):
+    client = run_extractor().client
+    with pytest.raises(ExtractorError) as excinfo:
+        client.extract(b"%PDF-1.7", "application/pdf", options={"parser": "encrypted"})
+    err = excinfo.value
+    assert err.type == "DocumentParsingError"
+    assert err.transient is False
+    assert err.code == "encrypted"
+    assert err.header["diagnostics"] == []
+
+    # Still serving.
+    assert client.extract(b"ok", "text/plain", options={"parser": "echo"}).export["content"] == "ok"
+
+
+def test_transient_error_is_flagged(run_extractor):
+    with pytest.raises(ExtractorError) as excinfo:
+        run_extractor().client.extract(b"x", "text/plain", options={"parser": "flaky"})
+    assert excinfo.value.transient is True
+    assert excinfo.value.code is None
+
+
+@pytest.mark.parametrize(
+    "options, error_type",
+    [
+        ({"parser": "nope"}, "ComponentNotFoundError"),
+        ({"parser": "gremlins.parsers.oc_text_parser.TxtParser"}, "ComponentNotFoundError"),
+        ({"allow_class_paths": True}, "InvalidOptions"),
+        ({"settings": {"docling": {"service_url": "http://169.254.169.254"}}}, "SettingsRejected"),
+    ],
+)
+def test_bad_requests_are_permanent_errors(run_extractor, options, error_type):
+    with pytest.raises(ExtractorError) as excinfo:
+        run_extractor().client.extract(b"x", "text/plain", options=options)
+    assert excinfo.value.type == error_type
+    assert excinfo.value.transient is False
+
+
+def test_settings_policy_all_allows_network_settings(run_extractor):
+    client = run_extractor(settings_policy="all").client
+    options = {"parser": "echo", "settings": {"echo": {"anything_url": "http://x"}}}
+    assert client.extract(b"x", "text/plain", options=options).export["content"] == "x"
+
+
+def test_settings_policy_none_rejects_all_settings(run_extractor):
+    with pytest.raises(ExtractorError, match="disabled"):
+        run_extractor(settings_policy="none").client.extract(b"x", "text/plain", options=PARAGRAPHS)
+
+
+@pytest.mark.parametrize(
+    "header, parts, match",
+    [
+        ({"op": "extract", "mime_type": "text/plain"}, [], "'input' part"),
+        ({"op": "extract", "mime_type": 3}, [Part("input", b"x")], "'mime_type' must be"),
+        ({"op": "extract", "options": []}, [Part("input", b"x")], "'options' must be"),
+        ({"op": "frobnicate"}, [], "Unknown op"),
+    ],
+)
+def test_malformed_requests_get_error_frames(run_extractor, header, parts, match):
+    client = run_extractor().client
+    frame = client.request(header, parts)
+    assert frame.header["ok"] is False
+    assert match in frame.header["error"]["message"]
+    assert frame.header["error"]["transient"] is False
+    assert client.hello()["ok"] is True  # connection still aligned
+
+
+def test_max_documents_exits_cleanly_after_the_last_response(run_extractor):
+    running = run_extractor(max_documents=2)
+    client = running.client
+    client.hello()  # hello does not count
+    client.extract(b"a", "text/plain", options={"parser": "echo"})
+    with pytest.raises(ExtractorError):
+        client.extract(b"b", "text/plain", options={"parser": "flaky"})  # failures count too
+    assert running.finished()
+    assert running.extractor.exit_code == 0
+    assert running.extractor.documents_handled == 2
+
+
+def test_per_request_tempdir_is_removed_before_the_response(run_extractor, base_tmpdir):
+    client = run_extractor().client
+    before = tempfile.gettempdir()
+
+    result = client.extract(b"secret plaintext", "text/plain", options={"parser": "tempfile"})
+    leaked = result.export["temp_file"]
+    assert leaked.startswith(str(base_tmpdir))
+    assert not os.path.exists(leaked)
+    assert not os.path.exists(os.path.dirname(leaked))
+    assert list(base_tmpdir.iterdir()) == []
+
+    # Each request gets its own directory, and the process temp dir is restored.
+    second = client.extract(b"x", "text/plain", options={"parser": "echo"})
+    assert second.export["tempdir"] != os.path.dirname(leaked)
+    assert tempfile.gettempdir() == before
+
+
+def test_temp_cleanup_failure_stops_the_process(run_extractor, monkeypatch):
+    from gremlins.extractor import server
+
+    def refuse(path):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(server.shutil, "rmtree", refuse)
+    running = run_extractor()
+    frame = running.client.request({"op": "extract"}, [Part("input", b"x")])
+    assert frame.header["error"]["type"] == "TempCleanupError"
+    assert running.finished()
+    assert running.extractor.exit_code == 1
+
+
+def test_truncated_frame_closes_the_connection(run_extractor):
+    running = run_extractor()
+    raw = encode_frame({"id": "1", "op": "extract"}, [Part("input", b"0123456789")])
+    running.client._writer.write(raw[:-4])
+    running.client._writer.flush()
+    running.client._socket.shutdown(1)  # SHUT_WR: the peer sees EOF mid-part
+    frame = read_frame(running.client._reader)
+    assert frame is not None and frame.header["error"]["type"] == "ProtocolError"
+    assert running.finished()
+
+
+def test_garbage_header_gets_protocol_error(run_extractor):
+    running = run_extractor()
+    running.client._writer.write(b"\x00\x00\x00\x03{x}")
+    running.client._writer.flush()
+    frame = read_frame(running.client._reader)
+    assert frame.header["ok"] is False
+    assert frame.header["error"]["type"] == "ProtocolError"
+    assert running.finished()
+
+
+def test_export_part_is_compact_json(run_extractor):
+    client = run_extractor().client
+    frame = client.request(
+        {"op": "extract", "mime_type": "text/plain", "options": {"parser": "echo"}},
+        [Part("input", b"x")],
+    )
+    export = frame.part("export")
+    assert export.type == "application/json"
+    assert b": " not in export.data
+    assert json.loads(export.data)["content"] == "x"
+
+
+def test_config_validation():
+    with pytest.raises(ValueError):
+        ExtractorConfig(settings_policy="lax")
+    with pytest.raises(ValueError):
+        ExtractorConfig(max_documents=0)

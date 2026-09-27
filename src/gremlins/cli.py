@@ -2,6 +2,7 @@
 
 gremlins serve [--host H] [--port P] [--with-worker]   run the HTTP API
 gremlins worker                                        run a job worker
+gremlins extractor [--stdio | --socket PATH] ...       run a stateless extractor process
 gremlins parse FILE [--parser NAME] [--enricher NAME]... [-o OUT]
                                                        parse locally, no service
 gremlins components                                    list registered components
@@ -69,6 +70,12 @@ def _worker(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGINT, lambda *_: worker.stop())
     worker.run_forever()
     return 0
+
+
+def _extractor(args: argparse.Namespace, extra: list[str]) -> int:
+    from gremlins.extractor.__main__ import main as extractor_main
+
+    return extractor_main(["--log-level", args.log_level, *extra])
 
 
 def _parse(args: argparse.Namespace) -> int:
@@ -143,13 +150,26 @@ def build_parser() -> argparse.ArgumentParser:
     parse.add_argument("--pretty", action="store_true")
     parse.set_defaults(func=_parse)
 
+    # Options are parsed by gremlins.extractor.__main__ (see `gremlins extractor --help`).
+    sub.add_parser(
+        "extractor",
+        help="run a stateless extractor process (stdio or Unix socket)",
+        add_help=False,
+    )
+
     components = sub.add_parser("components", help="list registered components")
     components.set_defaults(func=_components)
     return parser
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args, extra = parser.parse_known_args(argv)
+    if args.command == "extractor":
+        # Its own entry point: it must claim stdout before anything logs.
+        return _extractor(args, extra)
+    if extra:
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
     logging.basicConfig(
         level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )

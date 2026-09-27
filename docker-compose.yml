@@ -4,8 +4,10 @@
 #   docker compose --profile parsers up --build       # + docling, docxodus, gotenberg
 #   docker compose --profile warp-ingest up --build   # + Warp-Ingest PDF parser
 #   docker compose up --scale worker=4                # more workers
+#   docker compose --profile extractor up --build     # stateless extractor on a Unix socket
 #
 # The API and workers are stateless; every job lives in Redis with a TTL.
+# The extractor keeps nothing at all: see `gremlins extractor --help`.
 
 x-env: &gremlins-env
   GREMLINS_REDIS_URL: redis://redis:6379/0
@@ -22,7 +24,9 @@ x-env: &gremlins-env
   LLAMAPARSE_API_KEY: ${LLAMAPARSE_API_KEY:-}
 
 x-gremlins: &gremlins
-  build: .
+  build:
+    context: .
+    target: service
   image: gremlins:local
   restart: unless-stopped
   depends_on:
@@ -45,6 +49,31 @@ services:
     environment:
       <<: *gremlins-env
       GREMLINS_WORKER_CONCURRENCY: ${GREMLINS_WORKER_CONCURRENCY:-2}
+
+  # Stateless extractor for local development: listens on a Unix socket in the
+  # `extractor-socket` volume, one request at a time, temp files on tmpfs.
+  # Drive it over stdio instead with:
+  #   docker compose run --rm -T extractor --stdio --require-tmpfs
+  extractor:
+    build:
+      context: .
+      target: extractor
+    image: gremlins-extractor:local
+    profiles: ["extractor"]
+    command: ["--socket", "/run/gremlins/extractor.sock", "--require-tmpfs"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      GREMLINS_TMPDIR: /tmp
+      DOCLING_PARSER_SERVICE_URL: ${DOCLING_PARSER_SERVICE_URL:-http://docling-parser:8000/parse/}
+      DOCXODUS_PARSER_SERVICE_URL: ${DOCXODUS_PARSER_SERVICE_URL:-http://docxodus-parser:8080/parse}
+      GOTENBERG_SERVICE_URL: ${GOTENBERG_SERVICE_URL:-http://gotenberg:3000}
+      WARP_INGEST_PARSER_SERVICE_URL: ${WARP_INGEST_PARSER_SERVICE_URL:-http://warp-ingest:5001/api/parse}
+      WARP_INGEST_API_KEY: ${WARP_INGEST_API_KEY:-abc123}
+    volumes:
+      - extractor-socket:/run/gremlins
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
@@ -85,3 +114,6 @@ services:
       WARP_API_KEY: ${WARP_INGEST_API_KEY:-abc123}
     mem_limit: 6g
     restart: unless-stopped
+
+volumes:
+  extractor-socket:

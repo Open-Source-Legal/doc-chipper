@@ -34,6 +34,10 @@ CORE_MODULES = [
     "gremlins.options",
     "gremlins.policy",
     "gremlins.registry",
+    "gremlins.extractor",
+    "gremlins.extractor.server",
+    "gremlins.extractor.client",
+    "gremlins.extractor.__main__",
 ]
 
 _PROBE = textwrap.dedent(

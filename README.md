@@ -18,6 +18,7 @@ or behind the HTTP service.
 - [Quick start](#quick-start)
 - [HTTP API](#http-api)
 - [Library use](#library-use)
+- [Stateless extractor](#stateless-extractor)
 - [Components](#components)
 - [Writing a component (plugins)](#writing-a-component)
 - [Configuration](#configuration)
@@ -158,13 +159,47 @@ export = get_parser("docling", {"service_url": "http://localhost:5001/parse/"}).
 # The whole pipeline (convert → parse → enrich → thumbnail):
 result = run_pipeline(doc, PipelineOptions(enrichers=["pdf_outline"], thumbnail=True))
 result.export, result.thumbnail, result.warnings, result.timings
+result.converted_pdf  # the converter's PDF output, when a converter ran
 ```
+
+`run_pipeline` (also exposed as `gremlins.extract`) returns a
+`gremlins.extraction.Extraction`; `PipelineResult` is a deprecated alias.
+Failures raise `GremlinsError` subclasses. `gremlins.classify_error(exc)`
+returns `(transient, code)`, the same decision the job worker uses for
+retries.
 
 Settings resolve per field: explicit `component_settings` → the field's
 environment variable → the dataclass default. Call-time kwargs to
 `parse_document(doc, **kwargs)` override resolved settings. Extracted PDF
 images are inlined as base64 in their PAWLs tokens. To store them elsewhere,
 register an `ImageStore` (`gremlins.utils.image_store.set_image_store`).
+
+## Stateless extractor
+
+For embedders that must not let plaintext persist outside their own keys,
+`gremlins extractor` runs the same pipeline as a warm worker process, with no
+Redis, access keys or webhooks. You drive it over stdio or a Unix socket with
+length-prefixed frames: a JSON header followed by raw binary parts.
+
+- It handles one request at a time.
+- Each request gets a fresh temp dir, removed before the response is sent.
+  `--require-tmpfs` refuses to start unless that dir is memory-backed.
+- `--max-documents N` exits after N documents so the caller can recycle
+  the process.
+
+```bash
+gremlins extractor --stdio --max-documents 100 --require-tmpfs
+docker build --target extractor -t gremlins-extractor .   # core only: no FastAPI/Redis/LlamaParse
+```
+
+```python
+from gremlins.extractor import ExtractorClient
+
+with ExtractorClient.spawn() as client:
+    result = client.extract(pdf_bytes, "application/pdf", filename="a.pdf")
+```
+
+The wire protocol and its guarantees are in [docs/extractor.md](docs/extractor.md).
 
 ## Components
 
@@ -246,11 +281,25 @@ Service settings are `GREMLINS_*` environment variables
 | `GREMLINS_WEBHOOK_SECRET` | *(none)* | HMAC key for webhook signatures. |
 | `GREMLINS_WEBHOOKS_ENABLED` / `GREMLINS_WEBHOOK_ALLOW_PRIVATE_HOSTS` | true / false | |
 
+The extractor has no `GREMLINS_*` settings besides `GREMLINS_TMPDIR`, the
+parent of its per-request temp dirs. Everything else is a command-line flag
+(`gremlins extractor --help`).
+
 Component settings use each component's own variables (for example
 `DOCLING_PARSER_SERVICE_URL` or `LLAMAPARSE_API_KEY`). They are listed in
 [docs/components.md](docs/components.md).
 
 ## Architecture
+
+Gremlins core is the pipeline, the components, `gremlins.extraction`,
+`gremlins.options` and `gremlins.policy`. It has two front ends:
+
+- **`gremlins.service`** is the job service below. It owns everything that
+  outlives a request.
+- **`gremlins.extractor`** keeps nothing.
+
+Core never imports the service layer; `tests/unit/test_core_boundary.py`
+enforces this.
 
 ```
 client ──POST /v1/jobs──▶ API (stateless) ──▶ Redis: record, input blob, queue
@@ -309,7 +358,7 @@ feeding results back into OpenContracts.
 uv venv && uv pip install -e ".[dev]"
 uv pip install "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
 .venv/bin/pytest                       # unit + service tests (poppler-utils recommended)
-.venv/bin/ruff check src tests && .venv/bin/ruff format --check src tests
+uvx ruff@0.16.9 check src tests scripts && uvx ruff@0.16.9 format --check src tests scripts
 python scripts/e2e_smoke.py --url http://localhost:8000   # against a running compose stack
 ```
 

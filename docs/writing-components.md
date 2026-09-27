@@ -36,6 +36,17 @@ fails at once). A parser returning `None` becomes a transient
 `DocumentParsingError`. Enrichers and thumbnailers may raise anything; the
 pipeline records a warning and continues.
 
+## Logging and temp files
+
+Never log document text, or anything derived from it such as snippets, tokens
+or titles. Logs leave the extractor's sandbox unencrypted. Log sizes, counts,
+page numbers and component names instead.
+
+Create temp files with `tempfile`, and not in a hard-coded directory. The
+extractor points `tempfile` at a per-request directory, which it removes after
+each request. Don't print to stdout: in stdio mode the extractor redirects it,
+but it is still noise.
+
 ## Chunked parsing
 
 `BaseChunkedParser` splits PDFs above `min_pages_for_chunking` into

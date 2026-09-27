@@ -1,0 +1,369 @@
+"""The stateless extractor: one warm process, one request at a time, nothing kept.
+
+An embedder (e.g. a sandboxed DMS unit) starts ``gremlins extractor`` and
+drives it over stdio or a Unix socket with the framing in
+:mod:`gremlins.extractor.protocol`.
+
+Requests::
+
+    hello     -> {"ok", "version", "protocol", "pid", "components"}
+    extract   header: mime_type, filename?, title?, document_id?, options
+              parts:  input
+              -> header: ok, parser, converted_by, enrichers_applied,
+                         diagnostics, provenance, warnings, timings
+                 parts:  export (JSON), thumbnail?, converted_pdf?
+    shutdown  -> {"ok": true}; the process then exits 0
+
+Failures come back as ``{"ok": false, "error": {"type", "message",
+"transient", "code"}, "diagnostics": [...]}`` and the process keeps serving.
+
+What "stateless" means here:
+
+- Each request runs inside a fresh temporary directory (under
+  ``GREMLINS_TMPDIR``) that is set as the process temp dir and removed before
+  the response is sent. With ``require_tmpfs`` the process refuses to start
+  unless that directory is on ``tmpfs``/``ramfs``.
+- No image store is registered and nothing is written anywhere else.
+- Warm state is limited to loaded code and models (e.g. spaCy pipelines).
+- Deadlines and resource limits belong to the caller (kill the process,
+  cgroups); after ``max_documents`` requests the process exits so the caller
+  can start a fresh one.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, BinaryIO, Optional
+
+import gremlins
+from gremlins.core.document import DocumentInput
+from gremlins.extraction import Extraction, classify_error
+from gremlins.extractor.protocol import PROTOCOL_VERSION, Frame, Part, ProtocolError
+from gremlins.extractor.protocol import read_frame as _read_frame
+from gremlins.extractor.protocol import write_frame as _write_frame
+from gremlins.options import PipelineOptions
+from gremlins.pipeline import run_pipeline
+from gremlins.policy import POLICIES, check_settings, component_kinds
+from gremlins.registry import component_catalog
+
+logger = logging.getLogger(__name__)
+
+TMPDIR_ENV = "GREMLINS_TMPDIR"
+MEMORY_FILESYSTEMS = frozenset({"tmpfs", "ramfs"})
+_TEMP_ENV_VARS = ("TMPDIR", "TEMP", "TMP")
+_MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
+
+
+class InvalidRequest(ValueError):
+    """A well-framed request that is missing or misusing fields."""
+
+
+class TempCleanupError(RuntimeError):
+    """A request's temp directory could not be removed; the process must exit."""
+
+
+@dataclass
+class ExtractorConfig:
+    """How an extractor process behaves.
+
+    Attributes:
+        max_documents: Exit after this many ``extract`` requests (None: never).
+        tmpdir: Parent of the per-request temp directories (default:
+            ``$GREMLINS_TMPDIR``, else the system temp dir).
+        require_tmpfs: Refuse to start unless ``tmpdir`` is memory-backed.
+        settings_policy: Per-request settings policy (``safe``/``all``/``none``).
+        default_converter: Converter applied when a request names none.
+    """
+
+    max_documents: Optional[int] = None
+    tmpdir: Optional[str] = None
+    require_tmpfs: bool = False
+    settings_policy: str = "safe"
+    default_converter: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if self.settings_policy not in POLICIES:
+            raise ValueError(f"settings_policy must be one of: {', '.join(POLICIES)}")
+        if self.max_documents is not None and self.max_documents < 1:
+            raise ValueError("max_documents must be at least 1")
+
+
+# --------------------------------------------------------------------------- #
+# Temp directories
+# --------------------------------------------------------------------------- #
+def _unescape_mount_field(value: str) -> str:
+    """Decode the octal escapes (``\\040`` for space) used in /proc/mounts."""
+    out, i = [], 0
+    while i < len(value):
+        if value[i] == "\\" and i + 4 <= len(value) and value[i + 1 : i + 4].isdigit():
+            out.append(chr(int(value[i + 1 : i + 4], 8)))
+            i += 4
+        else:
+            out.append(value[i])
+            i += 1
+    return "".join(out)
+
+
+def filesystem_type(path: str, mounts_path: str = "/proc/mounts") -> Optional[str]:
+    """Filesystem type of the mount holding ``path``, or None if unknown."""
+    target = os.path.realpath(path)
+    try:
+        with open(mounts_path, encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return None
+    best: Optional[tuple[int, str]] = None
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 3:
+            continue
+        mount_point = _unescape_mount_field(fields[1])
+        prefix = mount_point.rstrip("/") + "/"
+        if target == mount_point or target.startswith(prefix):
+            # Later entries shadow earlier ones on the same mount point.
+            if best is None or len(mount_point) >= best[0]:
+                best = (len(mount_point), fields[2])
+    return best[1] if best else None
+
+
+def resolve_tmpdir(
+    config: ExtractorConfig, mounts_path: str = "/proc/mounts"
+) -> tuple[str, Optional[str]]:
+    """The base temp dir and its filesystem type, enforcing ``require_tmpfs``.
+
+    Raises:
+        RuntimeError: When ``require_tmpfs`` is set and the directory is not
+            (or cannot be shown to be) memory-backed.
+    """
+    base = config.tmpdir or os.environ.get(TMPDIR_ENV) or tempfile.gettempdir()
+    base = os.path.realpath(base)
+    if not os.path.isdir(base):
+        raise RuntimeError(f"Temp dir '{base}' does not exist")
+    fstype = filesystem_type(base, mounts_path)
+    if fstype not in MEMORY_FILESYSTEMS:
+        message = (
+            f"Temp dir '{base}' is on {fstype or 'an unknown filesystem'}, not tmpfs/ramfs: "
+            "per-request temp files could reach persistent storage"
+        )
+        if config.require_tmpfs:
+            raise RuntimeError(message)
+        logger.warning("%s (pass --require-tmpfs in production)", message)
+    return base, fstype
+
+
+@contextmanager
+def request_tempdir(base: str) -> Iterator[str]:
+    """A fresh temp dir, set as the process temp dir, removed on exit.
+
+    Requests are sequential, so rebinding the process-wide ``tempfile.tempdir``
+    (and ``TMPDIR`` for child processes) is safe.
+    """
+    path = tempfile.mkdtemp(prefix="gremlins-req-", dir=base)
+    saved_tempdir = tempfile.tempdir
+    saved_env = {name: os.environ.get(name) for name in _TEMP_ENV_VARS}
+    tempfile.tempdir = path
+    for name in _TEMP_ENV_VARS:
+        os.environ[name] = path
+    try:
+        yield path
+    finally:
+        tempfile.tempdir = saved_tempdir
+        for name, value in saved_env.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        _remove_tree(path)
+
+
+def _remove_tree(path: str) -> None:
+    try:
+        shutil.rmtree(path)
+    except OSError as e:
+        raise TempCleanupError(f"Could not remove request temp dir '{path}': {e}") from e
+
+
+# --------------------------------------------------------------------------- #
+# Requests
+# --------------------------------------------------------------------------- #
+def error_header(request_id: Any, exc: BaseException) -> dict[str, Any]:
+    transient, code = classify_error(exc)
+    diagnostics = getattr(exc, "diagnostics", None) or []
+    return {
+        "id": request_id,
+        "ok": False,
+        "error": {
+            "type": type(exc).__name__,
+            "message": str(exc),
+            "transient": transient,
+            "code": code,
+        },
+        "diagnostics": [d.to_dict() for d in diagnostics],
+    }
+
+
+class Extractor:
+    """Request handling shared by the stdio and Unix-socket transports."""
+
+    def __init__(self, config: Optional[ExtractorConfig] = None, *, tmpdir: Optional[str] = None):
+        self.config = config or ExtractorConfig()
+        if tmpdir is None:
+            tmpdir, _ = resolve_tmpdir(self.config)
+        self.tmpdir = tmpdir
+        self.documents_handled = 0
+        self.stopped = False
+        # Non-zero when the process must exit because of a failure.
+        self.exit_code = 0
+
+    # --- loop -------------------------------------------------------------------
+    def serve(self, reader: BinaryIO, writer: BinaryIO) -> None:
+        """Serve one connection until EOF, ``shutdown`` or a stop condition."""
+        while not self.stopped:
+            try:
+                frame = _read_frame(reader)
+            except ProtocolError as e:
+                # The stream is misaligned; answer once and drop the connection.
+                logger.warning("Protocol error; closing connection: %s", e)
+                self._send(writer, error_header(None, e))
+                return
+            if frame is None:
+                return
+            header, parts = self.handle(frame)
+            if not self._send(writer, header, parts):
+                return
+
+    def _send(
+        self, writer: BinaryIO, header: dict[str, Any], parts: Optional[list[Part]] = None
+    ) -> bool:
+        try:
+            _write_frame(writer, header, parts)
+            return True
+        except (BrokenPipeError, ConnectionResetError, ValueError):
+            # ValueError: the stream was closed underneath us.
+            logger.warning("Caller went away before the response was written")
+            return False
+
+    def handle(self, frame: Frame) -> tuple[dict[str, Any], list[Part]]:
+        """Answer one request. Never raises for request-level failures."""
+        request_id = frame.header.get("id")
+        op = frame.header.get("op")
+        try:
+            if op == "hello":
+                return self._hello(request_id), []
+            if op == "shutdown":
+                self.stopped = True
+                return {"id": request_id, "ok": True}, []
+            if op == "extract":
+                return self._extract(request_id, frame)
+            raise InvalidRequest(f"Unknown op {op!r}; expected hello, extract or shutdown")
+        except TempCleanupError as e:
+            logger.error("%s; exiting", e)
+            self.stopped = True
+            self.exit_code = 1
+            return error_header(request_id, e), []
+        except Exception as e:
+            transient, code = classify_error(e)
+            logger.warning(
+                "Request %s (%s) failed: %s transient=%s code=%s",
+                request_id,
+                op,
+                type(e).__name__,
+                transient,
+                code,
+                # Tracebacks of unexpected errors help; component errors say enough.
+                exc_info=not isinstance(e, (gremlins.GremlinsError, ValueError, LookupError)),
+            )
+            return error_header(request_id, e), []
+
+    def _hello(self, request_id: Any) -> dict[str, Any]:
+        return {
+            "id": request_id,
+            "ok": True,
+            "version": gremlins.__version__,
+            "protocol": PROTOCOL_VERSION,
+            "pid": os.getpid(),
+            "components": component_catalog(),
+        }
+
+    def _extract(self, request_id: Any, frame: Frame) -> tuple[dict[str, Any], list[Part]]:
+        self.documents_handled += 1
+        if self.config.max_documents and self.documents_handled >= self.config.max_documents:
+            # Finish this response, then exit so the caller recycles the process.
+            self.stopped = True
+        header = frame.header
+        document = self._document(header, frame)
+        options = self._options(header)
+        started = time.monotonic()
+        with request_tempdir(self.tmpdir):
+            result = run_pipeline(document, options)
+        logger.info(
+            "Request %s: %d bytes, parser=%s, %.2fs",
+            request_id,
+            len(document.data),
+            result.parser,
+            time.monotonic() - started,
+        )
+        return self._success(request_id, result)
+
+    def _document(self, header: dict[str, Any], frame: Frame) -> DocumentInput:
+        part = frame.part("input")
+        if part is None:
+            raise InvalidRequest("extract needs an 'input' part")
+        for name in ("mime_type", "filename", "title", "document_id"):
+            if header.get(name) is not None and not isinstance(header[name], str):
+                raise InvalidRequest(f"'{name}' must be a string")
+        return DocumentInput(
+            data=part.data,
+            filename=header.get("filename") or "document",
+            mime_type=header.get("mime_type") or "",
+            title=header.get("title") or "",
+            document_id=header.get("document_id") or "",
+        )
+
+    def _options(self, header: dict[str, Any]) -> PipelineOptions:
+        raw = header.get("options")
+        if raw is not None and not isinstance(raw, dict):
+            raise InvalidRequest("'options' must be an object")
+        options = PipelineOptions.from_dict(
+            raw, default_converter=self.config.default_converter, allow_class_paths=False
+        )
+        # Resolving every named component (the default converter included)
+        # fails a bad request before any work.
+        kinds = component_kinds(options)
+        check_settings(options.settings, self.config.settings_policy, kinds)
+        return options
+
+    def _success(self, request_id: Any, result: Extraction) -> tuple[dict[str, Any], list[Part]]:
+        parts = [
+            Part(
+                "export",
+                json.dumps(result.export, separators=(",", ":")).encode("utf-8"),
+                "application/json",
+            )
+        ]
+        if result.thumbnail is not None:
+            data, extension = result.thumbnail
+            media_type = _MEDIA_TYPES.get(extension.lower(), "application/octet-stream")
+            parts.append(Part("thumbnail", data, media_type))
+        if result.converted_pdf is not None:
+            parts.append(Part("converted_pdf", result.converted_pdf, "application/pdf"))
+        header = {
+            "id": request_id,
+            "ok": True,
+            "parser": result.parser,
+            "converted_by": result.converted_by,
+            "enrichers_applied": result.enrichers_applied,
+            "diagnostics": [d.to_dict() for d in result.diagnostics],
+            "provenance": result.provenance.to_dict() if result.provenance else None,
+            "warnings": result.warnings,
+            "timings": result.timings,
+        }
+        return header, parts
