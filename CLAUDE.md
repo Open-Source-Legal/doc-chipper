@@ -62,3 +62,8 @@ API and workers are stateless; SSE replays the event log from `Last-Event-ID`. `
 ## Docs to keep in sync
 
 `README.md` (components table, config table), `docs/components.md` (generated), `docs/writing-components.md` (plugin authoring), `docs/opencontracts-integration.md`, `docs/extractor.md` (extractor wire protocol).
+
+## Git conventions
+
+- Never add AI attribution to commits, PRs or code: no `Co-Authored-By: Claude …` trailers, no "Generated with Claude Code", no "Authored by Claude" or equivalent.
+- Never commit `docs/superpowers/`.
