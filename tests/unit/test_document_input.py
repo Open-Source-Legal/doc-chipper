@@ -169,7 +169,7 @@ class TestFileTypeEnum:
             ("application/txt", FileTypeEnum.TXT),  # legacy alias
             ("application/octet-stream", None),
             ("", None),
-            ("APPLICATION/PDF", None),  # exact match only
+            ("APPLICATION/PDF", FileTypeEnum.PDF),  # case-insensitive
         ],
     )
     def test_from_mimetype(self, mime, expected):
@@ -194,3 +194,10 @@ class TestFileTypeEnum:
 
     def test_str_enum(self):
         assert FileTypeEnum.PDF == "pdf"
+
+
+def test_raw_content_type_is_normalized():
+    doc = DocumentInput(data=b"x", filename="a", mime_type="TEXT/Plain; charset=utf-8")
+    assert doc.mime_type == "text/plain"
+    assert doc.file_type == FileTypeEnum.TXT
+    assert FileTypeEnum.from_mimetype("Application/PDF; x=1") == FileTypeEnum.PDF

@@ -5,13 +5,22 @@ Covers the intent of OpenContracts' ``FileConverterRegistryTestCase``
 replaces OpenContracts' module-scanning ``pipeline/registry.py``.
 """
 
+import dataclasses
+import json
+import logging
+from importlib.metadata import EntryPoint, entry_points
+
 import pytest
 
+from gremlins import registry as registry_module
+from gremlins.constants import DEFAULT_PARSERS, DEFAULT_THUMBNAILERS
 from gremlins.converters.gotenberg_converter import GotenbergFileConverter
 from gremlins.core.exceptions import ComponentNotFoundError
+from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.parser import BaseParser
 from gremlins.parsers.oc_text_parser import TxtParser
 from gremlins.registry import (
+    ComponentInfo,
     ComponentKind,
     get_component_class,
     get_parser,
@@ -114,3 +123,226 @@ def test_refresh_rediscovers():
     before = list_components(ComponentKind.PARSER)
     refresh()
     assert list_components(ComponentKind.PARSER).keys() == before.keys()
+
+
+# ---------------------------------------------------------------------------
+# Ported from OpenContracts' test_pipeline_registry.py / test_pipeline_utils.py
+# ---------------------------------------------------------------------------
+#
+# OC scanned packages for subclasses and exposed ``get_components_by_mimetype``
+# / ``get_parsers_for_filetype`` / ``get_metadata_for_component``. Gremlins
+# discovers through entry points and exposes type support via each class's
+# ``supported_file_types`` (surfaced by ``ComponentInfo.describe()``), so the
+# equivalents below filter ``describe()`` output and inject fake entry points.
+
+
+def _names_supporting(kind: ComponentKind, file_type: str) -> set[str]:
+    return {
+        name
+        for name, info in list_components(kind).items()
+        if file_type in info.describe().get("supported_file_types", [])
+    }
+
+
+def test_parsers_filtered_by_pdf_file_type():
+    """OC ``get_parsers_for_filetype("pdf")``: PDF parsers are discoverable."""
+    assert {"docling", "llamaparse", "warp_ingest"} <= _names_supporting(
+        ComponentKind.PARSER, "pdf"
+    )
+    assert "text" not in _names_supporting(ComponentKind.PARSER, "pdf")
+
+
+def test_filter_by_unknown_file_type_is_empty():
+    """OC ``get_parsers_for_filetype("application/unknown") == []``."""
+    for kind in (ComponentKind.PARSER, ComponentKind.THUMBNAILER, ComponentKind.ENRICHER):
+        assert _names_supporting(kind, "application/unknown") == set()
+
+
+def test_pdf_outline_enricher_registered_for_pdf():
+    """OC ``TestEnricherRegistry``: the outline enricher is discovered for PDF."""
+    assert "pdf_outline" in _names_supporting(ComponentKind.ENRICHER, "pdf")
+    info = list_components(ComponentKind.ENRICHER)["pdf_outline"]
+    assert info.kind is ComponentKind.ENRICHER
+    assert info.describe()["supported_file_types"] == ["pdf"]
+
+
+@pytest.mark.parametrize("file_type", list(FileTypeEnum))
+def test_every_file_type_has_a_default_parser_that_supports_it(file_type):
+    """OC ``get_supported_mime_types`` parser stage coverage: every known file
+    type routes to a registered parser that declares support for it."""
+    name = DEFAULT_PARSERS[file_type.value]
+    cls = get_component_class(ComponentKind.PARSER, name)
+    assert file_type in cls.supported_file_types
+
+
+@pytest.mark.parametrize("file_type", list(FileTypeEnum))
+def test_every_file_type_has_a_default_thumbnailer_that_supports_it(file_type):
+    """OC ``get_supported_mime_types`` thumbnailer stage coverage."""
+    name = DEFAULT_THUMBNAILERS[file_type.value]
+    cls = get_component_class(ComponentKind.THUMBNAILER, name)
+    assert file_type in cls.supported_file_types
+
+
+@pytest.mark.parametrize("kind", list(ComponentKind))
+def test_describe_structure_is_json_serializable(kind):
+    """OC ``PipelineComponentDefinition.to_dict``: each builtin describes with
+    the expected keys, and the result is JSON-safe (the service returns it)."""
+    for name, info in list_components(kind).items():
+        described = info.describe()
+        assert described["name"] == name
+        assert described["kind"] == kind.value
+        for key in ("class_path", "title", "description", "author", "settings_schema"):
+            assert key in described
+        json.dumps(described)
+
+
+def test_describe_empty_schema_without_settings():
+    """OC ``test_to_dict_empty_settings_schema``."""
+    info = ComponentInfo(
+        kind=ComponentKind.PARSER, name="plugin", target="tests.unit.test_registry:PluginParser"
+    )
+    assert info.describe()["settings_schema"] == {}
+
+
+def test_component_info_is_frozen():
+    """OC ``test_frozen_dataclass``."""
+    info = list_components(ComponentKind.PARSER)["text"]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        info.name = "changed"  # type: ignore[misc]
+
+
+def test_list_components_returns_a_copy():
+    listing = list_components(ComponentKind.PARSER)
+    listing.pop("text")
+    assert "text" in list_components(ComponentKind.PARSER)
+
+
+def test_discovery_is_cached_until_refresh(monkeypatch):
+    """OC ``test_caching_is_effective``: entry points are scanned once."""
+    calls = []
+
+    def counting_entry_points(*, group):
+        calls.append(group)
+        return entry_points(group=group)
+
+    refresh()
+    monkeypatch.setattr(registry_module, "entry_points", counting_entry_points)
+    try:
+        get_component_class(ComponentKind.PARSER, "text")
+        get_component_class(ComponentKind.PARSER, "docling")
+        list_components(ComponentKind.PARSER)
+        assert calls == ["gremlins.parsers"]
+        refresh()
+        list_components(ComponentKind.PARSER)
+        assert calls == ["gremlins.parsers", "gremlins.parsers"]
+    finally:
+        monkeypatch.undo()
+        refresh()
+
+
+# --- Third-party plugin discovery (OC's temp-component tests) ---------------
+
+
+class PluginParser(BaseParser):
+    """A stand-in third-party parser registered via a fake entry point."""
+
+    title = "Test Parser"
+    description = "A test parser for unit testing."
+    author = "Test Author"
+    supported_file_types = [FileTypeEnum.PDF]
+
+    def _parse_document_impl(self, document, **all_kwargs):  # pragma: no cover
+        return None
+
+
+class OtherPluginParser(PluginParser):
+    title = "Other Test Parser"
+
+
+class BrokenSchemaParser(PluginParser):
+    """A plugin whose Settings metadata is malformed (not a PipelineSetting)."""
+
+    @dataclasses.dataclass
+    class Settings:
+        api_key: str = dataclasses.field(
+            default="", metadata={"pipeline_setting": "not-a-PipelineSetting"}
+        )
+
+
+def _fake_entry_point(name: str, value: str, group: str = "gremlins.parsers") -> EntryPoint:
+    return EntryPoint(name=name, value=value, group=group)
+
+
+@pytest.fixture
+def fake_plugins(monkeypatch):
+    """Install fake ``gremlins.parsers`` entry points; restore real discovery after."""
+
+    def install(*eps: EntryPoint):
+        def fake_entry_points(*, group):
+            if group == "gremlins.parsers":
+                return list(eps)
+            return entry_points(group=group)
+
+        refresh()
+        monkeypatch.setattr(registry_module, "entry_points", fake_entry_points)
+
+    yield install
+    monkeypatch.undo()
+    refresh()
+
+
+def test_plugin_parser_discovered_and_resolvable(fake_plugins):
+    """OC ``test_get_all_parsers`` / ``test_get_component_by_name`` for a
+    newly added component: an installed plugin is discovered by name."""
+    fake_plugins(_fake_entry_point("test_parser", "tests.unit.test_registry:PluginParser"))
+    assert set(list_components(ComponentKind.PARSER)) == {"test_parser"}
+    assert get_component_class(ComponentKind.PARSER, "test_parser") is PluginParser
+    assert name_for_class(ComponentKind.PARSER, PluginParser) == "test_parser"
+    assert "test_parser" in _names_supporting(ComponentKind.PARSER, "pdf")
+
+
+def test_plugin_metadata(fake_plugins):
+    """OC ``test_get_metadata_for_component`` / ``..._by_component_name``."""
+    fake_plugins(_fake_entry_point("test_parser", "tests.unit.test_registry:PluginParser"))
+    metadata = list_components(ComponentKind.PARSER)["test_parser"].describe()
+    assert metadata["title"] == "Test Parser"
+    assert metadata["description"] == "A test parser for unit testing."
+    assert metadata["author"] == "Test Author"
+    assert metadata["supported_file_types"] == ["pdf"]
+    assert metadata["class_path"] == "tests.unit.test_registry.PluginParser"
+
+
+def test_duplicate_entry_point_keeps_first(fake_plugins, caplog):
+    fake_plugins(
+        _fake_entry_point("test_parser", "tests.unit.test_registry:PluginParser"),
+        _fake_entry_point("test_parser", "tests.unit.test_registry:OtherPluginParser"),
+    )
+    with caplog.at_level(logging.WARNING, logger="gremlins.registry"):
+        resolved = get_component_class(ComponentKind.PARSER, "test_parser")
+    assert resolved is PluginParser
+    assert "Duplicate parsers entry point 'test_parser'" in caplog.text
+
+
+def test_non_parser_plugin_rejected_on_load(fake_plugins):
+    fake_plugins(
+        _fake_entry_point("bogus", "gremlins.converters.gotenberg_converter:GotenbergFileConverter")
+    )
+    with pytest.raises(ComponentNotFoundError, match="BaseParser"):
+        get_component_class(ComponentKind.PARSER, "bogus")
+
+
+def test_describe_survives_broken_settings_schema(caplog):
+    """OC ``test_create_definition_handles_settings_schema_exception``: a
+    plugin whose Settings cannot be introspected still describes (with an
+    empty schema) instead of raising and breaking the component catalog."""
+    info = ComponentInfo(
+        kind=ComponentKind.PARSER,
+        name="broken",
+        target="tests.unit.test_registry:BrokenSchemaParser",
+    )
+    with caplog.at_level(logging.WARNING, logger="gremlins.registry"):
+        described = info.describe()
+    assert described["settings_schema"] == {}
+    assert described["name"] == "broken"
+    assert described["title"] == "Test Parser"
+    assert "BrokenSchemaParser" in caplog.text

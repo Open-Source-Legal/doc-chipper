@@ -47,7 +47,10 @@ class DocumentInput:
     def __post_init__(self) -> None:
         if not isinstance(self.data, (bytes, bytearray, memoryview)):
             raise TypeError("DocumentInput.data must be bytes")
-        if not self.mime_type:
+        if self.mime_type:
+            normalized = self.mime_type.split(";")[0].strip().lower()
+            object.__setattr__(self, "mime_type", normalized)
+        else:
             object.__setattr__(self, "mime_type", guess_mime_type(self.filename))
 
     @classmethod

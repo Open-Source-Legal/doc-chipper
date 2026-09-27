@@ -9,5 +9,4 @@ htmlcov/
 dist/
 build/
 *.egg-info/
-_oc_tests/
 .env

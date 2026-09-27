@@ -61,7 +61,9 @@ class FileTypeEnum(str, Enum):
             The corresponding FileTypeEnum, or None if not found
         """
         # Resolve legacy aliases first
-        resolved = LEGACY_MIME_ALIASES.get(mimetype, mimetype)
+        # Accept raw Content-Type values: drop parameters, ignore case.
+        normalized = (mimetype or "").split(";")[0].strip().lower()
+        resolved = LEGACY_MIME_ALIASES.get(normalized, normalized)
         file_type_value = MIME_TO_FILE_TYPE.get(resolved)
         if file_type_value is None:
             return None

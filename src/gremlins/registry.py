@@ -87,8 +87,22 @@ class ComponentInfo:
 
 
 def _public_schema(cls: type[PipelineComponentBase]) -> dict[str, dict[str, Any]]:
-    """Settings schema minus defaults of secret fields."""
-    schema = cls.get_settings_schema()
+    """Settings schema minus defaults of secret fields.
+
+    A component whose ``Settings`` cannot be introspected (e.g. a plugin with
+    malformed field metadata) describes with an empty schema instead of
+    raising, so one bad plugin cannot break the whole component catalog.
+    """
+    try:
+        schema = cls.get_settings_schema()
+    except Exception:
+        logger.warning(
+            "Could not extract settings schema for %s.%s; describing it without one",
+            cls.__module__,
+            cls.__name__,
+            exc_info=True,
+        )
+        return {}
     public: dict[str, dict[str, Any]] = {}
     for name, info in schema.items():
         entry = {k: v for k, v in info.items() if k != "validation"}

@@ -236,9 +236,19 @@ class WarpIngestParser(BaseParser):
         return self.parse_pdf_bytes(bytes(document.data), document=document, **all_kwargs)
 
     def parse_pdf_bytes(
-        self, pdf_bytes: bytes, *, document: DocumentInput, **all_kwargs
+        self,
+        pdf_bytes: bytes,
+        *,
+        document: Optional[DocumentInput] = None,
+        **all_kwargs,
     ) -> OpenContractDocExport:
-        """POST ``pdf_bytes`` (the payload of ``document``) to Warp-Ingest."""
+        """POST ``pdf_bytes`` (the payload of ``document``) to Warp-Ingest.
+
+        ``document`` supplies the log label and upload filename; it is
+        synthesised from ``pdf_bytes`` when omitted, as in BaseChunkedParser.
+        """
+        if document is None:
+            document = DocumentInput(data=pdf_bytes, filename="document.pdf")
         label = document.label
         # Resolve per-call overrides on top of the component settings.
         apply_ocr = all_kwargs.get("apply_ocr", self.apply_ocr)

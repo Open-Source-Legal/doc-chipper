@@ -3,7 +3,6 @@
 **/__pycache__
 .pytest_cache
 .ruff_cache
-_oc_tests
 tests
 dist
 build
