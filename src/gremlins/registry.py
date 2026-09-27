@@ -131,6 +131,8 @@ def _discover(kind: ComponentKind) -> dict[str, ComponentInfo]:
     found: dict[str, ComponentInfo] = {}
     for ep in entry_points(group=kind.entry_point_group):
         if ep.name in found:
+            if found[ep.name].target == ep.value:
+                continue  # same class registered twice (e.g. stale dist metadata)
             logger.warning(
                 "Duplicate %s entry point '%s' (%s); keeping %s",
                 kind.value,
