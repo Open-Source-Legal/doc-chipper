@@ -35,7 +35,9 @@ from pydantic import ValidationError
 import gremlins
 from gremlins.core.document import guess_mime_type
 from gremlins.core.exceptions import ComponentNotFoundError
-from gremlins.registry import ComponentKind, get_component_class, list_components
+from gremlins.options import PipelineOptions
+from gremlins.policy import component_kinds
+from gremlins.registry import component_catalog
 from gremlins.service.config import ServiceSettings, get_settings
 from gremlins.service.models import JobOptions, JobRecord, JobStatus, SubmitResponse
 from gremlins.service.security import (
@@ -151,16 +153,7 @@ def create_app(
 
     @app.get("/v1/components")
     def components() -> dict[str, Any]:
-        catalog: dict[str, Any] = {}
-        for kind in ComponentKind:
-            entries = []
-            for info in list_components(kind).values():
-                try:
-                    entries.append(info.describe())
-                except ComponentNotFoundError as e:
-                    # A component whose optional dependencies are missing.
-                    entries.append({"name": info.name, "kind": kind.value, "unavailable": str(e)})
-            catalog[kind.value] = entries
+        catalog: dict[str, Any] = component_catalog()
         catalog["defaults"] = {
             "parsers": settings.default_parsers,
             "thumbnailers": settings.default_thumbnailers,
@@ -297,21 +290,16 @@ def _parse_options(raw: Optional[str]) -> JobOptions:
 
 def _validate_components(options: JobOptions, settings: ServiceSettings) -> None:
     """Resolve every named component now so bad requests fail at submit time."""
-    kinds: dict[str, ComponentKind] = {}
-    requested: list[tuple[ComponentKind, Optional[str]]] = [
-        (ComponentKind.PARSER, options.parser),
-        (ComponentKind.CONVERTER, options.converter),
-        (ComponentKind.THUMBNAILER, options.thumbnailer),
-        *[(ComponentKind.ENRICHER, name) for name in options.enrichers],
-    ]
-    for kind, name in requested:
-        if not name:
-            continue
-        try:
-            get_component_class(kind, name, allow_class_paths=False)
-        except ComponentNotFoundError as e:
-            raise HTTPException(status_code=422, detail=str(e)) from e
-        kinds[name] = kind
+    requested = PipelineOptions.from_dict(
+        options.model_dump(),
+        default_parsers=settings.default_parsers,
+        default_thumbnailers=settings.default_thumbnailers,
+        allow_class_paths=False,
+    )
+    try:
+        kinds = component_kinds(requested, default_converter=settings.default_converter)
+    except ComponentNotFoundError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     if (
         options.parser
         and settings.allowed_parsers
@@ -322,15 +310,6 @@ def _validate_components(options: JobOptions, settings: ServiceSettings) -> None
         blocked = [e for e in options.enrichers if e not in settings.allowed_enrichers]
         if blocked:
             raise HTTPException(status_code=403, detail=f"Enrichers not allowed: {blocked}")
-    # Settings may also target the routed default parser/thumbnailer/converter.
-    for table, kind in (
-        (settings.default_parsers, ComponentKind.PARSER),
-        (settings.default_thumbnailers, ComponentKind.THUMBNAILER),
-    ):
-        for name in table.values():
-            kinds.setdefault(name, kind)
-    if settings.default_converter:
-        kinds.setdefault(settings.default_converter, ComponentKind.CONVERTER)
     try:
         check_job_settings(options.settings, settings.job_settings_policy, kinds)
     except (JobSettingsRejected, ComponentNotFoundError) as e:

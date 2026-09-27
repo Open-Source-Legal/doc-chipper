@@ -25,7 +25,7 @@ from `self.settings` (the dataclass instance) or from the merged `**kw`.
 
 Under the service's `safe` per-job policy, clients may override any
 non-secret setting whose name does not contain `url`, `host`, `endpoint`,
-`base_uri` or `address` (`service/security.py::check_job_settings`). Name
+`base_uri` or `address` (`gremlins/policy.py::check_settings`). Name
 settings that redirect network traffic accordingly.
 
 ## Errors

@@ -24,8 +24,10 @@ from collections.abc import Callable
 from typing import Any, Optional
 
 from gremlins.core.document import DocumentInput
-from gremlins.core.exceptions import ComponentNotFoundError, GremlinsError
-from gremlins.pipeline import PipelineOptions, PipelineResult, run_pipeline
+from gremlins.core.exceptions import GremlinsError
+from gremlins.extraction import Extraction, classify_error
+from gremlins.options import PipelineOptions
+from gremlins.pipeline import run_pipeline
 from gremlins.service import webhooks
 from gremlins.service.config import ServiceSettings
 from gremlins.service.models import JobError, JobRecord, JobStatus
@@ -33,22 +35,16 @@ from gremlins.service.store import BLOB_INPUT, BLOB_RESULT, BLOB_THUMBNAIL, JobS
 
 logger = logging.getLogger(__name__)
 
-PipelineRunner = Callable[..., PipelineResult]
+PipelineRunner = Callable[..., Extraction]
 _REAPER_INTERVAL_FACTOR = 0.5
 
 
 def pipeline_options_for(record: JobRecord, settings: ServiceSettings) -> PipelineOptions:
-    opts = record.options
-    return PipelineOptions(
-        parser=opts.parser,
-        converter=opts.converter or settings.default_converter,
-        enrichers=list(opts.enrichers),
-        thumbnail=opts.thumbnail,
-        thumbnailer=opts.thumbnailer,
-        settings={k: dict(v) for k, v in opts.settings.items()},
-        parser_kwargs=dict(opts.parser_kwargs),
-        default_parsers=dict(settings.default_parsers),
-        default_thumbnailers=dict(settings.default_thumbnailers),
+    return PipelineOptions.from_dict(
+        record.options.model_dump(),
+        default_converter=settings.default_converter,
+        default_parsers=settings.default_parsers,
+        default_thumbnailers=settings.default_thumbnailers,
         allow_class_paths=False,
     )
 
@@ -184,7 +180,7 @@ class Worker:
         current = self.store.get_job(job_id)
         return current is None or current.status == JobStatus.CANCELLED
 
-    def _succeed(self, record: JobRecord, result: PipelineResult) -> None:
+    def _succeed(self, record: JobRecord, result: Extraction) -> None:
         job_id = record.job_id
         if self._cancelled(job_id):
             logger.info("Job %s was cancelled while running; discarding result", job_id)
@@ -219,13 +215,7 @@ class Worker:
             webhooks.deliver(updated, self.settings)
 
     def _handle_failure(self, record: JobRecord, exc: Exception) -> None:
-        # Unknown component names and other programming errors will not
-        # improve on retry; component errors say so themselves; anything else
-        # (network blips surfacing as generic exceptions) is retried.
-        if isinstance(exc, GremlinsError):
-            transient = exc.is_transient
-        else:
-            transient = not isinstance(exc, (ComponentNotFoundError, ValueError, TypeError))
+        transient, _code = classify_error(exc)
         error = JobError(message=str(exc), transient=transient, type=type(exc).__name__)
         logger.warning(
             "Job %s attempt %d failed (%s transient=%s): %s",

@@ -17,12 +17,25 @@ import sys
 from typing import Optional
 
 DEFAULT_PORT = 8000
+EXIT_USAGE = 2
+_SERVICE_EXTRA_HINT = (
+    "gremlins {command} needs the job service dependencies, which are not installed "
+    "({error}). Install them with: pip install 'os-legal-gremlins[service]'"
+)
+
+
+def _service_missing(command: str, error: ImportError) -> int:
+    print(_SERVICE_EXTRA_HINT.format(command=command, error=error), file=sys.stderr)
+    return EXIT_USAGE
 
 
 def _serve(args: argparse.Namespace) -> int:
-    import uvicorn
+    try:
+        import uvicorn
 
-    from gremlins.service.app import create_app
+        from gremlins.service.app import create_app
+    except ImportError as e:
+        return _service_missing("serve", e)
 
     app = create_app(run_worker=args.with_worker)
     uvicorn.run(
@@ -36,9 +49,12 @@ def _serve(args: argparse.Namespace) -> int:
 
 
 def _worker(args: argparse.Namespace) -> int:
-    from gremlins.service.config import get_settings
-    from gremlins.service.store import build_store
-    from gremlins.service.worker import Worker
+    try:
+        from gremlins.service.config import get_settings
+        from gremlins.service.store import build_store
+        from gremlins.service.worker import Worker
+    except ImportError as e:
+        return _service_missing("worker", e)
 
     settings = get_settings()
     if settings.uses_memory_backend:
@@ -47,7 +63,7 @@ def _worker(args: argparse.Namespace) -> int:
             "(or run `gremlins serve --with-worker` for a single process).",
             file=sys.stderr,
         )
-        return 2
+        return EXIT_USAGE
     worker = Worker(build_store(settings), settings)
     signal.signal(signal.SIGTERM, lambda *_: worker.stop())
     signal.signal(signal.SIGINT, lambda *_: worker.stop())

@@ -150,6 +150,24 @@ def list_components(kind: ComponentKind) -> dict[str, ComponentInfo]:
     return dict(_discover(kind))
 
 
+def component_catalog() -> dict[str, list[dict[str, Any]]]:
+    """Every registered component described, keyed by kind value.
+
+    A component whose optional dependencies are missing is listed with an
+    ``unavailable`` reason instead of its schema.
+    """
+    catalog: dict[str, list[dict[str, Any]]] = {}
+    for kind in ComponentKind:
+        entries = []
+        for info in list_components(kind).values():
+            try:
+                entries.append(info.describe())
+            except ComponentNotFoundError as e:
+                entries.append({"name": info.name, "kind": kind.value, "unavailable": str(e)})
+        catalog[kind.value] = entries
+    return catalog
+
+
 def refresh() -> None:
     """Forget cached discovery results (e.g. after installing a plugin)."""
     _discover.cache_clear()

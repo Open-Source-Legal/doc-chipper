@@ -8,17 +8,12 @@ import ipaddress
 import secrets
 import socket
 import uuid
-from typing import Any, Optional
+from typing import Optional
 from urllib.parse import urlsplit
 
-from gremlins.core.settings_schema import SettingType
-from gremlins.registry import ComponentKind, get_component_class
+from gremlins.policy import SettingsRejected, check_settings
 
 ACCESS_KEY_BYTES = 32
-# Setting names matching these redirect a component's network traffic, so the
-# "safe" per-job policy refuses them (a client could otherwise point a parser
-# at an internal host).
-_NETWORK_SETTING_MARKERS = ("url", "host", "endpoint", "base_uri", "address")
 
 
 def new_job_id() -> str:
@@ -53,49 +48,10 @@ def api_key_valid(presented: Optional[str], configured: list[str]) -> bool:
     return matched
 
 
-class JobSettingsRejected(ValueError):
-    """A per-job settings override violates the configured policy."""
-
-
-def check_job_settings(
-    settings: dict[str, dict[str, Any]], policy: str, kinds: dict[str, ComponentKind]
-) -> None:
-    """Validate per-job component settings against ``policy``.
-
-    Args:
-        settings: ``{component_name: {setting: value}}`` from the request.
-        policy: ``"none"``, ``"safe"`` or ``"all"``.
-        kinds: Which component kind each named component is.
-
-    Raises:
-        JobSettingsRejected: On any violation.
-    """
-    if not settings:
-        return
-    if policy == "none":
-        raise JobSettingsRejected("Per-job component settings are disabled on this service")
-    for component, values in settings.items():
-        if component not in kinds:
-            raise JobSettingsRejected(
-                f"Settings given for '{component}', which this job does not use"
-            )
-        if not isinstance(values, dict):
-            raise JobSettingsRejected(f"Settings for '{component}' must be an object")
-        if policy == "all":
-            continue
-        cls = get_component_class(kinds[component], component, allow_class_paths=False)
-        schema = cls.get_settings_schema()
-        for name in values:
-            info = schema.get(name)
-            if info is None:
-                raise JobSettingsRejected(f"'{component}' has no setting '{name}'")
-            if info.get("type") == SettingType.SECRET.value:
-                raise JobSettingsRejected(f"'{component}.{name}' is a secret setting")
-            lowered = name.lower()
-            if any(marker in lowered for marker in _NETWORK_SETTING_MARKERS):
-                raise JobSettingsRejected(
-                    f"'{component}.{name}' changes where the service connects"
-                )
+# The per-request settings policy lives in core so the extractor enforces the
+# same rules; these names are kept for existing imports.
+JobSettingsRejected = SettingsRejected
+check_job_settings = check_settings
 
 
 class UnsafeCallbackURL(ValueError):

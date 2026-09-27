@@ -265,12 +265,14 @@ class TestRunPipeline:
         assert result.converted_by == _CONVERTER_PATH
         assert stages == ["converting", "parsing"]
         assert "convert" in result.timings
+        assert result.converted_pdf is not None and result.converted_pdf.startswith(b"%PDF")
 
     def test_converter_skips_native_formats(self):
         result = run_pipeline(
             _pdf(), PipelineOptions(parser=_PARSER_PATH, converter=_CONVERTER_PATH)
         )
         assert result.converted_by is None
+        assert result.converted_pdf is None
 
     def test_converter_that_cannot_handle_unknown_type_fails_permanently(self):
         doc = DocumentInput(data=b"x", filename="file.xyz")

@@ -1,4 +1,5 @@
 import json
+import sys
 
 import pytest
 
@@ -45,3 +46,18 @@ def test_worker_refuses_memory_backend(capsys, monkeypatch):
 def test_command_required():
     with pytest.raises(SystemExit):
         build_parser().parse_args([])
+
+
+def test_serve_without_service_extra_explains(capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    assert main(["serve"]) == 2
+    err = capsys.readouterr().err
+    assert "os-legal-gremlins[service]" in err and "serve" in err
+
+
+def test_worker_without_service_extra_explains(capsys, monkeypatch):
+    for name in [m for m in sys.modules if m.startswith("gremlins.service")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "pydantic_settings", None)
+    assert main(["worker"]) == 2
+    assert "os-legal-gremlins[service]" in capsys.readouterr().err

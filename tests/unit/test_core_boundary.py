@@ -1,0 +1,96 @@
+"""Core must not depend on the job service or service-only packages.
+
+Gremlins ships one distribution with two front ends: ``gremlins.service`` (the
+stateful job service) and ``gremlins.extractor`` (the stateless worker). The
+``extractor`` Docker image installs no service dependencies, so importing core
+or any registered component must never pull them in. The check runs in a
+fresh interpreter whose import system refuses the blocked modules.
+"""
+
+import json
+import subprocess
+import sys
+import textwrap
+
+import pytest
+
+BLOCKED = [
+    "gremlins.service",
+    "gremlins.client",
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "redis",
+    "pydantic_settings",
+    "multipart",
+    "python_multipart",
+]
+
+CORE_MODULES = [
+    "gremlins",
+    "gremlins.cli",
+    "gremlins.pipeline",
+    "gremlins.extraction",
+    "gremlins.options",
+    "gremlins.policy",
+    "gremlins.registry",
+]
+
+_PROBE = textwrap.dedent(
+    """
+    import importlib, json, sys
+
+    BLOCKED = {blocked!r}
+
+    class Blocker:
+        def find_spec(self, name, path=None, target=None):
+            if any(name == b or name.startswith(b + ".") for b in BLOCKED):
+                raise ImportError(f"core imported blocked module {{name!r}}")
+            return None
+
+    sys.meta_path.insert(0, Blocker())
+
+    for module in {modules!r}:
+        importlib.import_module(module)
+
+    from gremlins.core.exceptions import ComponentNotFoundError
+    from gremlins.registry import ComponentKind, list_components
+
+    loaded, skipped = [], []
+    for kind in ComponentKind:
+        for name, info in sorted(list_components(kind).items()):
+            try:
+                info.load()
+            except ComponentNotFoundError as e:
+                # A missing optional extra (e.g. llamaparse) is fine; a
+                # blocked service module is not.
+                if "blocked module" in str(e):
+                    raise
+                skipped.append(f"{{kind.value}}:{{name}}")
+            else:
+                loaded.append(f"{{kind.value}}:{{name}}")
+    print(json.dumps({{"loaded": loaded, "skipped": skipped}}))
+    """
+)
+
+
+def _probe(modules: list[str]) -> subprocess.CompletedProcess:
+    code = _PROBE.format(blocked=BLOCKED, modules=modules)
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+
+
+def test_core_and_components_import_without_service_dependencies():
+    result = _probe(CORE_MODULES)
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout.strip().splitlines()[-1])
+    # Sanity: the probe really loaded the in-process built-ins.
+    assert "parsers:text" in report["loaded"]
+    assert "parsers:markdown" in report["loaded"]
+
+
+@pytest.mark.parametrize("module", ["gremlins.service.app", "fastapi"])
+def test_probe_detects_a_blocked_import(module):
+    """Guard the guard: importing a blocked module must fail the probe."""
+    result = _probe([module])
+    assert result.returncode != 0
+    assert "blocked module" in result.stderr

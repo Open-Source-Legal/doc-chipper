@@ -11,6 +11,7 @@ for library users::
         PipelineOptions(enrichers=["pdf_outline"], thumbnail=True),
     )
     result.export  # OpenContractDocExport
+    result.converted_pdf  # the converter's PDF, when one ran
 
 Only parsing is fatal. Conversion is fatal when a converter was requested or
 the document needs one to be parseable. Enrichment and thumbnailing are
@@ -21,11 +22,9 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from typing import Any, Optional
 
-from gremlins.constants import DEFAULT_PARSERS, DEFAULT_THUMBNAILERS
 from gremlins.core.document import DocumentInput
 from gremlins.core.enricher import BaseEnricher
 from gremlins.core.exceptions import (
@@ -36,6 +35,8 @@ from gremlins.core.exceptions import (
 from gremlins.core.file_converter import BaseFileConverter
 from gremlins.core.parser import BaseParser
 from gremlins.core.thumbnailer import BaseThumbnailGenerator
+from gremlins.extraction import Extraction, PipelineResult
+from gremlins.options import PipelineOptions
 from gremlins.registry import ComponentKind, get_component_class
 from gremlins.types.dicts import OpenContractDocExport
 
@@ -45,47 +46,16 @@ logger = logging.getLogger(__name__)
 # thumbnailing.
 ProgressCallback = Callable[[str, dict[str, Any]], None]
 
-
-@dataclass
-class PipelineOptions:
-    """What to run for one document.
-
-    Attributes:
-        parser: Registered parser name; None routes by file type.
-        converter: Registered converter name, or None for no conversion.
-        enrichers: Ordered enricher chain.
-        thumbnail: Whether to render a thumbnail.
-        thumbnailer: Registered thumbnailer name; None routes by file type.
-        settings: Per-component settings overrides keyed by component name.
-        parser_kwargs: Call-time kwargs passed to ``parse_document``.
-        default_parsers / default_thumbnailers: File-type routing tables.
-        allow_class_paths: Whether names may be dotted class paths (library
-            use). The HTTP service sets this False.
-    """
-
-    parser: Optional[str] = None
-    converter: Optional[str] = None
-    enrichers: list[str] = field(default_factory=list)
-    thumbnail: bool = False
-    thumbnailer: Optional[str] = None
-    settings: dict[str, dict[str, Any]] = field(default_factory=dict)
-    parser_kwargs: dict[str, Any] = field(default_factory=dict)
-    default_parsers: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_PARSERS))
-    default_thumbnailers: Mapping[str, str] = field(
-        default_factory=lambda: dict(DEFAULT_THUMBNAILERS)
-    )
-    allow_class_paths: bool = True
-
-
-@dataclass
-class PipelineResult:
-    export: OpenContractDocExport
-    parser: str
-    converted_by: Optional[str] = None
-    enrichers_applied: list[str] = field(default_factory=list)
-    thumbnail: Optional[tuple[bytes, str]] = None
-    warnings: list[str] = field(default_factory=list)
-    timings: dict[str, float] = field(default_factory=dict)
+__all__ = [
+    "Extraction",
+    "PipelineOptions",
+    "PipelineResult",
+    "ProgressCallback",
+    "extract",
+    "resolve_parser_name",
+    "run_enrichers",
+    "run_pipeline",
+]
 
 
 def _instantiate(kind: ComponentKind, name: str, options: PipelineOptions) -> Any:
@@ -151,7 +121,7 @@ def run_pipeline(
     document: DocumentInput,
     options: Optional[PipelineOptions] = None,
     progress: Optional[ProgressCallback] = None,
-) -> PipelineResult:
+) -> Extraction:
     """Run the full pipeline for one document.
 
     Raises:
@@ -164,6 +134,7 @@ def run_pipeline(
     warnings: list[str] = []
     timings: dict[str, float] = {}
     converted_by: Optional[str] = None
+    converted_pdf: Optional[bytes] = None
 
     # 1. Convert unsupported formats to PDF.
     if options.converter:
@@ -176,6 +147,7 @@ def run_pipeline(
             document = converter.convert(document)
             timings["convert"] = time.monotonic() - started
             converted_by = options.converter
+            converted_pdf = document.data
         elif document.file_type is None:
             raise FileConversionError(
                 f"Converter '{options.converter}' does not handle "
@@ -214,15 +186,25 @@ def run_pipeline(
     if options.thumbnail:
         thumbnail = _render_thumbnail(document, options, warnings, notify, timings)
 
-    return PipelineResult(
+    return Extraction(
         export=export,
         parser=parser_name,
         converted_by=converted_by,
+        converted_pdf=converted_pdf,
         enrichers_applied=applied,
         thumbnail=thumbnail,
         warnings=warnings,
         timings=timings,
     )
+
+
+def extract(
+    document: DocumentInput,
+    options: Optional[PipelineOptions] = None,
+    progress: Optional[ProgressCallback] = None,
+) -> Extraction:
+    """Extract one document: :func:`run_pipeline` under its contract name."""
+    return run_pipeline(document, options, progress)
 
 
 def _render_thumbnail(
