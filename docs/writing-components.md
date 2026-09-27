@@ -1,0 +1,60 @@
+# Writing components
+
+Every component is a subclass of one base in `gremlins.core`:
+
+| Kind | Base class | Implement | Public entry point |
+|---|---|---|---|
+| parser | `core/parser.py::BaseParser` | `_parse_document_impl(document, **kw) -> OpenContractDocExport \| None` | `parse_document(document, **kw)` |
+| chunked PDF parser | `core/chunked_parser.py::BaseChunkedParser` | `_parse_single_chunk_impl(document, chunk_pdf_bytes, chunk_index, total_chunks, page_offset, **kw)` | `parse_document` |
+| converter | `core/file_converter.py::BaseFileConverter` | `_convert_to_pdf_impl(file_bytes, filename, **kw) -> bytes \| None` | `convert(document)` |
+| enricher | `core/enricher.py::BaseEnricher` | `_enrich_document_impl(document, export_data, **kw) -> OpenContractDocExport` | `enrich_document(document, export)` |
+| thumbnailer | `core/thumbnailer.py::BaseThumbnailGenerator` | `_generate_thumbnail_impl(txt_content, pdf_bytes, **kw) -> (bytes, ext) \| None` | `generate_thumbnail(document)` |
+
+`document` is a `core/document.py::DocumentInput` (bytes, filename,
+mime_type, title, description, document_id, metadata). Components must not
+touch storage or global state; return data and let the caller persist it.
+
+## Settings
+
+Declare a nested `Settings` dataclass; each field's
+`metadata={"pipeline_setting": PipelineSetting(...)}` gives its type
+(`REQUIRED` / `OPTIONAL` / `SECRET`), description and `env_var`. Resolution is
+implemented in `core/base_component.py::PipelineComponentBase.get_component_settings`:
+explicit `component_settings` → env var (type-coerced) → default. Read values
+from `self.settings` (the dataclass instance) or from the merged `**kw`.
+
+Under the service's `safe` per-job policy, clients may override any
+non-secret setting whose name does not contain `url`, `host`, `endpoint`,
+`base_uri` or `address` (`service/security.py::check_job_settings`). Name
+settings that redirect network traffic accordingly.
+
+## Errors
+
+Raise `core/exceptions.py` errors with `is_transient` set honestly: `True` for
+timeouts and 5xx (the worker retries), `False` for bad input and 4xx (the job
+fails at once). A parser returning `None` becomes a transient
+`DocumentParsingError`. Enrichers and thumbnailers may raise anything; the
+pipeline records a warning and continues.
+
+## Chunked parsing
+
+`BaseChunkedParser` splits PDFs above `min_pages_for_chunking` into
+`max_pages_per_chunk` ranges extended by `chunk_overlap` pages. It parses them
+in a thread pool of `max_concurrent_chunks`, and `core/chunk_reassembler.py`
+dedupes the overlap and re-links cross-chunk `parent_id`s and relationships.
+Return chunk-local page indices; the base class offsets them.
+
+## Registering
+
+Add an entry point in your package's `pyproject.toml` under
+`gremlins.parsers`, `gremlins.converters`, `gremlins.enrichers` or
+`gremlins.thumbnailers`. After installation it appears in
+`gremlins components`, `GET /v1/components`, and is selectable by name in job
+options. Routing defaults (`GREMLINS_DEFAULT_PARSERS`) can point file types
+at it.
+
+## Testing
+
+Mirror `tests/unit/test_docling_parser.py`: build components with
+`environ={}` (and `component_settings=`) so the host environment cannot leak
+in, feed bytes via `tests/helpers.py::pdf_document`, and mock the HTTP layer.

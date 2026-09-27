@@ -3,6 +3,7 @@
 import io
 import pathlib
 
+import pytest
 from pypdf import PdfWriter
 
 from gremlins.core.document import DocumentInput
@@ -31,3 +32,25 @@ def text_document(text: str, filename: str = "test.txt", **kwargs) -> DocumentIn
     return DocumentInput(
         data=text.encode("utf-8"), filename=filename, mime_type="text/plain", **kwargs
     )
+
+
+def spacy_model_installed(model: str) -> bool:
+    """Whether ``model`` is an installed spaCy package (checked without loading it)."""
+    try:
+        import spacy.util
+    except ImportError:
+        return False
+    return spacy.util.is_package(model)
+
+
+def requires_spacy_model(model: str):
+    """Mark a test as needing ``model`` and skip it when that model is absent."""
+
+    def decorator(func):
+        func = pytest.mark.requires_spacy_model(func)
+        return pytest.mark.skipif(
+            not spacy_model_installed(model),
+            reason=f"spaCy model '{model}' is not installed",
+        )(func)
+
+    return decorator

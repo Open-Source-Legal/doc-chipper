@@ -1,0 +1,87 @@
+# Gremlins stack: API + workers + Redis.
+#
+#   docker compose up --build                         # api on :8000, text/markdown parsing
+#   docker compose --profile parsers up --build       # + docling, docxodus, gotenberg
+#   docker compose --profile warp-ingest up --build   # + Warp-Ingest PDF parser
+#   docker compose up --scale worker=4                # more workers
+#
+# The API and workers are stateless; every job lives in Redis with a TTL.
+
+x-env: &gremlins-env
+  GREMLINS_REDIS_URL: redis://redis:6379/0
+  GREMLINS_API_KEYS: ${GREMLINS_API_KEYS:-}
+  GREMLINS_WEBHOOK_SECRET: ${GREMLINS_WEBHOOK_SECRET:-}
+  GREMLINS_JOB_TTL_SECONDS: ${GREMLINS_JOB_TTL_SECONDS:-86400}
+  GREMLINS_DEFAULT_CONVERTER: ${GREMLINS_DEFAULT_CONVERTER:-}
+  # Component settings, read from the environment by each component.
+  DOCLING_PARSER_SERVICE_URL: ${DOCLING_PARSER_SERVICE_URL:-http://docling-parser:8000/parse/}
+  DOCXODUS_PARSER_SERVICE_URL: ${DOCXODUS_PARSER_SERVICE_URL:-http://docxodus-parser:8080/parse}
+  GOTENBERG_SERVICE_URL: ${GOTENBERG_SERVICE_URL:-http://gotenberg:3000}
+  WARP_INGEST_PARSER_SERVICE_URL: ${WARP_INGEST_PARSER_SERVICE_URL:-http://warp-ingest:5001/api/parse}
+  WARP_INGEST_API_KEY: ${WARP_INGEST_API_KEY:-abc123}
+  LLAMAPARSE_API_KEY: ${LLAMAPARSE_API_KEY:-}
+
+x-gremlins: &gremlins
+  build: .
+  image: gremlins:local
+  restart: unless-stopped
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *gremlins
+    command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *gremlins-env
+    ports:
+      - "${GREMLINS_PORT:-8000}:8000"
+
+  worker:
+    <<: *gremlins
+    command: ["worker"]
+    healthcheck:
+      disable: true
+    environment:
+      <<: *gremlins-env
+      GREMLINS_WORKER_CONCURRENCY: ${GREMLINS_WORKER_CONCURRENCY:-2}
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Job data is ephemeral by design (TTL'd); no persistence needed.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  docling-parser:
+    image: jscrudato/docsling-local
+    profiles: ["parsers"]
+    mem_limit: 4g
+    restart: unless-stopped
+
+  docxodus-parser:
+    # Keep in step with any frontend rendering DOCX via Docxodus so character
+    # offsets align.
+    image: ghcr.io/open-source-legal/docxodus-service:1.2.0-docxodus12.4.1
+    profiles: ["parsers"]
+    mem_limit: 1g
+    restart: unless-stopped
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    profiles: ["parsers"]
+    mem_limit: 1g
+    restart: unless-stopped
+
+  warp-ingest:
+    # Pinned: Warp-Ingest's output is deterministic per version.
+    image: ghcr.io/open-source-legal/warp-ingest:1.0.0
+    profiles: ["warp-ingest"]
+    environment:
+      WARP_API_KEY: ${WARP_INGEST_API_KEY:-abc123}
+    mem_limit: 6g
+    restart: unless-stopped

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from gremlins.constants import DEFAULT_PARSERS, DEFAULT_THUMBNAILERS
 
@@ -41,14 +41,14 @@ class ServiceSettings(BaseSettings):
     # --- Access control ---------------------------------------------------------
     # Submission keys (clients send ``Authorization: Bearer <key>``). Empty
     # means anyone who can reach the service may submit jobs.
-    api_keys: list[str] = Field(default_factory=list)
+    api_keys: Annotated[list[str], NoDecode] = Field(default_factory=list)
     # Per-job component settings: "safe" allows only non-secret settings that
     # do not redirect network traffic (no *_url / host / endpoint fields);
     # "all" allows any setting; "none" rejects per-job settings.
     job_settings_policy: str = "safe"
     # Components clients may name; empty means every registered component.
-    allowed_parsers: list[str] = Field(default_factory=list)
-    allowed_enrichers: list[str] = Field(default_factory=list)
+    allowed_parsers: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    allowed_enrichers: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # --- Routing ----------------------------------------------------------------
     default_parsers: dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_PARSERS))
@@ -74,6 +74,11 @@ class ServiceSettings(BaseSettings):
                 return json.loads(stripped)
             return [part.strip() for part in stripped.split(",") if part.strip()]
         return value
+
+    @field_validator("default_converter", "webhook_secret", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: Any) -> Any:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("job_settings_policy")
     @classmethod

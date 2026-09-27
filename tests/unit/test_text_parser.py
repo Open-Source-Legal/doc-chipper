@@ -23,7 +23,7 @@ from gremlins.parsers.text_chunkers import (
     SentenceChunker,
 )
 from gremlins.types.enums import LabelType
-from tests.helpers import SAMPLE_TXT_FILE_ONE_PATH, text_document
+from tests.helpers import SAMPLE_TXT_FILE_ONE_PATH, requires_spacy_model, text_document
 
 # Small English model used to exercise the sentence path when the (large)
 # default model is not installed.
@@ -31,28 +31,6 @@ SMALL_SENTENCE_MODEL = "en_core_web_sm"
 
 DOC_TITLE = "Test Doc"
 DOC_DESCRIPTION = "Sample Text File"
-
-
-def _spacy_model_installed(model: str) -> bool:
-    """Whether ``model`` is an installed spaCy package (checked without loading it)."""
-    try:
-        import spacy.util
-    except ImportError:
-        return False
-    return spacy.util.is_package(model)
-
-
-def requires_spacy_model(model: str):
-    """Mark a test as needing ``model`` and skip it when that model is absent."""
-
-    def decorator(func):
-        func = pytest.mark.requires_spacy_model(func)
-        return pytest.mark.skipif(
-            not _spacy_model_installed(model),
-            reason=f"spaCy model '{model}' is not installed",
-        )(func)
-
-    return decorator
 
 
 @pytest.fixture

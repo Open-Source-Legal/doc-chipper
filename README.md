@@ -1,1 +1,316 @@
 # Gremlins
+
+Stateless, containerized document parsing — and the Python framework behind it.
+
+Send a PDF, DOCX, TXT or Markdown file. Get back a **job id** and a one-time
+**access key**. Then either **poll** for the result or **subscribe** to a
+Server-Sent Events stream (or a signed webhook). The result is an
+`OpenContractDocExport`: extracted text, a PAWLs token layer with bounding
+boxes, structural annotations and relationships.
+
+Gremlins is the document-processing pipeline of
+[OpenContracts](https://github.com/Open-Source-Legal/OpenContracts) extracted
+into a standalone project. Parsers, base classes, types and tests were carried
+over. The Django/Celery/database coupling was replaced with a bytes-in /
+export-out contract, so the same components run embedded in any Python stack
+or behind the HTTP service.
+
+- [Quick start](#quick-start)
+- [HTTP API](#http-api)
+- [Library use](#library-use)
+- [Components](#components)
+- [Writing a component (plugins)](#writing-a-component)
+- [Configuration](#configuration)
+- [Architecture & security](#architecture)
+- [Output format](#output-format)
+- [Development](#development)
+
+## Quick start
+
+```bash
+docker compose up --build            # API on :8000 + worker + Redis
+curl -s localhost:8000/healthz
+```
+
+That stack parses TXT and Markdown with no extra services. For PDF, DOCX and
+legacy formats, start the parser microservices too:
+
+```bash
+docker compose --profile parsers up --build         # + Docling (PDF), Docxodus (DOCX), Gotenberg (convert)
+docker compose --profile warp-ingest up --build     # + Warp-Ingest (alternative PDF parser)
+docker compose up --scale worker=4                  # scale workers horizontally
+```
+
+Submit, then poll:
+
+```bash
+curl -s -F file=@contract.pdf localhost:8000/v1/jobs
+# {"job_id":"9f1c…","access_key":"Qm8…","status":"queued","links":{…}}
+
+curl -s -H "X-Access-Key: Qm8…" localhost:8000/v1/jobs/9f1c…          # status
+curl -s -H "X-Access-Key: Qm8…" localhost:8000/v1/jobs/9f1c…/result   # export JSON
+```
+
+Or subscribe:
+
+```bash
+curl -N -H "X-Access-Key: Qm8…" localhost:8000/v1/jobs/9f1c…/events
+# id: 1  event: status    data: {"status":"queued",…}
+# id: 2  event: status    data: {"status":"running",…}
+# id: 3  event: progress  data: {"data":{"stage":"parsing","parser":"docling"},…}
+# id: 4  event: status    data: {"status":"succeeded",…}
+```
+
+Parse a file locally, without the service:
+
+```bash
+pip install "gremlins[pdf,text]"
+gremlins parse contract.txt --pretty > export.json
+```
+
+## HTTP API
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/v1/jobs` | API key (if configured) | Submit a document. Returns `job_id`, `access_key` (shown once), links. |
+| `GET` | `/v1/jobs/{id}` | access key | Status, stage, attempts, error, timings, parser used, warnings. |
+| `GET` | `/v1/jobs/{id}/result` | access key | The `OpenContractDocExport`. `409` until the job succeeds. |
+| `GET` | `/v1/jobs/{id}/thumbnail` | access key | Thumbnail image, if `thumbnail: true` was requested. |
+| `GET` | `/v1/jobs/{id}/events` | access key | SSE stream. Replays history, then live events; ends on a terminal status. Resume with `Last-Event-ID`. |
+| `DELETE` | `/v1/jobs/{id}` | access key | Cancel a queued/running job, or delete a finished one. |
+| `GET` | `/v1/components` | — | Registered components, their settings schemas and routing defaults. |
+| `GET` | `/healthz`, `/readyz` | — | Liveness; readiness (store reachable). |
+
+Interactive OpenAPI docs are served at `/docs`.
+
+**Submitting** (`multipart/form-data`):
+
+| Field | Required | Meaning |
+|---|---|---|
+| `file` | yes | The document. MIME type comes from the extension, falling back to the part's content type. |
+| `options` | no | JSON. See below. |
+| `callback_url` | no | Webhook called when the job finishes. |
+| `title`, `document_id` | no | Echoed into the export (`title`) and webhook (`document_id`). |
+
+```json
+{
+  "parser": "warp_ingest",
+  "converter": "gotenberg",
+  "enrichers": ["pdf_outline"],
+  "thumbnail": true,
+  "settings": {"docling": {"force_ocr": true}},
+  "parser_kwargs": {}
+}
+```
+
+Every field is optional. Without `parser`, the document routes by file type
+(`pdf→docling`, `docx→docxodus`, `txt→text`, `md→markdown`; override with
+`GREMLINS_DEFAULT_PARSERS`).
+
+**Access keys.** Each job gets a random 256-bit key. The service stores only
+its SHA-256 hash and compares in constant time. Send it as `X-Access-Key`, or
+as `?access_key=` for browser `EventSource`, which cannot set headers. A wrong
+key, a missing key and an unknown job all return the same `404`. Persist the
+`job_id` and key if another process will collect the result.
+
+**Webhooks.** When a job finishes, `callback_url` receives
+`{"event":"job.finished","job_id","status","document_id","finished_at","error"}`.
+The payload never includes the result or the access key. With
+`GREMLINS_WEBHOOK_SECRET` set, requests carry `X-Gremlins-Timestamp` and
+`X-Gremlins-Signature: sha256=HMAC_SHA256(secret, "<timestamp>.<body>")`.
+Callback URLs must be public `http(s)`; hosts resolving to private, loopback
+or link-local addresses are refused, both at submit and at delivery.
+
+**Retries.** Transient failures (timeouts, 5xx from a parser service,
+connection errors) are retried with exponential backoff up to
+`GREMLINS_MAX_ATTEMPTS`. Permanent failures (corrupt file, unsupported format,
+4xx) fail immediately. `error.transient` in the status says which kind it was.
+
+### Python client
+
+```python
+from gremlins.client import GremlinsClient
+
+with GremlinsClient("http://localhost:8000", api_key="…") as client:
+    job = client.submit("contract.pdf", enrichers=["pdf_outline"], thumbnail=True)
+    export = client.wait(job)              # poll
+    for event in client.events(job):       # or subscribe
+        print(event["type"], event["status"], event["data"])
+```
+
+## Library use
+
+The components work without the service.
+
+```python
+from gremlins import DocumentInput, get_parser
+from gremlins.pipeline import PipelineOptions, run_pipeline
+
+doc = DocumentInput.from_path("contract.pdf", title="MSA")
+
+# One component:
+export = get_parser("docling", {"service_url": "http://localhost:5001/parse/"}).parse_document(doc)
+
+# The whole pipeline (convert → parse → enrich → thumbnail):
+result = run_pipeline(doc, PipelineOptions(enrichers=["pdf_outline"], thumbnail=True))
+result.export, result.thumbnail, result.warnings, result.timings
+```
+
+Settings resolve per field: explicit `component_settings` → the field's
+environment variable → the dataclass default. Call-time kwargs to
+`parse_document(doc, **kwargs)` override resolved settings. Extracted PDF
+images are inlined as base64 in their PAWLs tokens. To store them elsewhere,
+register an `ImageStore` (`gremlins.utils.image_store.set_image_store`).
+
+## Components
+
+| Kind | Name | Handles | Needs |
+|---|---|---|---|
+| parser | `docling` | PDF | Docling REST microservice. Chunks large PDFs and parses them in parallel. |
+| parser | `warp_ingest` | PDF | Warp-Ingest service (deterministic, rule-based) |
+| parser | `llamaparse` | PDF, DOCX | `gremlins[llamaparse]` + `LLAMAPARSE_API_KEY` |
+| parser | `docxodus` | DOCX | Docxodus microservice |
+| parser | `text` | TXT | `gremlins[text]` (spaCy). Sentence, paragraph or sliding-window chunkers. |
+| parser | `markdown` | Markdown | — (stores the text as-is) |
+| converter | `gotenberg` | doc, rtf, odt, ppt(x), xls(x), html, … → PDF | Gotenberg |
+| enricher | `pdf_outline` | PDF | Turns PDF bookmarks into `OC_SECTION` annotations |
+| thumbnailer | `pdf`, `docx`, `text` | first page / embedded thumbnail / rendered text | `gremlins[thumbnails]` |
+
+Each component's settings, and the environment variables that feed them, are
+listed by `GET /v1/components` and `gremlins components`.
+[docs/components.md](docs/components.md) has the full table.
+
+**Not included:** OpenContracts' embedders, rerankers, LLM providers,
+authority-source providers and the export post-processor (PDF redaction).
+Those operate on stored corpora, not on parsing, and stay in OpenContracts.
+
+## Writing a component
+
+Subclass a base class and register it under an entry-point group. The HTTP
+service picks up any installed package that registers there.
+
+```python
+# my_pkg/parsers.py
+from dataclasses import dataclass, field
+from gremlins.core.parser import BaseParser
+from gremlins.core.file_types import FileTypeEnum
+from gremlins.core.settings_schema import PipelineSetting, SettingType
+
+class MyParser(BaseParser):
+    title = "My Parser"
+    supported_file_types = [FileTypeEnum.PDF]
+
+    @dataclass
+    class Settings:
+        endpoint: str = field(default="", metadata={"pipeline_setting": PipelineSetting(
+            setting_type=SettingType.REQUIRED, required=True,
+            description="Where to send PDFs", env_var="MY_PARSER_ENDPOINT")})
+
+    def _parse_document_impl(self, document, **kwargs):
+        ...  # document.data is the PDF's bytes; return an OpenContractDocExport
+```
+
+```toml
+# my_pkg/pyproject.toml
+[project.entry-points."gremlins.parsers"]
+my_parser = "my_pkg.parsers:MyParser"
+```
+
+The groups are `gremlins.parsers`, `gremlins.converters`, `gremlins.enrichers`
+and `gremlins.thumbnailers`. Base classes live in `gremlins.core`; subclass
+`BaseChunkedParser` for page-range chunking with overlap-aware reassembly.
+See [docs/writing-components.md](docs/writing-components.md).
+
+## Configuration
+
+Service settings are `GREMLINS_*` environment variables
+(`gremlins/service/config.py`):
+
+| Variable | Default | |
+|---|---|---|
+| `GREMLINS_REDIS_URL` | `memory://` | Job store. `memory://` is single-process dev only; use Redis whenever API and workers are separate processes. |
+| `GREMLINS_API_KEYS` | *(empty)* | Comma-separated submission keys (`Authorization: Bearer …` or `X-API-Key`). Empty = open submission. |
+| `GREMLINS_MAX_UPLOAD_BYTES` | 100 MiB | Upload cap (`413` above it). |
+| `GREMLINS_JOB_TTL_SECONDS` | 86400 | Everything about a job — record, input, result, events — expires after this. |
+| `GREMLINS_MAX_ATTEMPTS` / `GREMLINS_RETRY_BACKOFF_SECONDS` | 3 / 5 | Retry policy for transient failures. |
+| `GREMLINS_WORKER_CONCURRENCY` | 2 | Jobs processed concurrently per worker process. |
+| `GREMLINS_LEASE_SECONDS` | 60 | Worker lease. A dead worker's job is requeued after its lease lapses. |
+| `GREMLINS_JOB_SETTINGS_POLICY` | `safe` | Per-job `settings`: `safe` (no secrets, no URL/host/endpoint fields), `all`, or `none`. |
+| `GREMLINS_ALLOWED_PARSERS` / `GREMLINS_ALLOWED_ENRICHERS` | *(all)* | Restrict what clients may select. |
+| `GREMLINS_DEFAULT_PARSERS` | see above | JSON routing table, e.g. `{"pdf":"warp_ingest"}`. |
+| `GREMLINS_DEFAULT_CONVERTER` | *(none)* | Converter applied to formats no parser handles (e.g. `gotenberg`). |
+| `GREMLINS_WEBHOOK_SECRET` | *(none)* | HMAC key for webhook signatures. |
+| `GREMLINS_WEBHOOKS_ENABLED` / `GREMLINS_WEBHOOK_ALLOW_PRIVATE_HOSTS` | true / false | |
+
+Component settings use each component's own variables (for example
+`DOCLING_PARSER_SERVICE_URL` or `LLAMAPARSE_API_KEY`). They are listed in
+[docs/components.md](docs/components.md).
+
+## Architecture
+
+```
+client ──POST /v1/jobs──▶ API (stateless) ──▶ Redis: record, input blob, queue
+   ▲                           │                        │
+   │  poll / SSE / webhook      │                        ▼
+   └───────────────────────────┴──── Redis ◀── Worker(s): convert → parse → enrich → thumbnail
+                                                          │
+                                           Docling / Docxodus / Warp-Ingest / Gotenberg / LlamaParse
+```
+
+- **Stateless processes.** The API and workers keep no job state. Records,
+  blobs (input, result, thumbnail), event logs and the queue live in Redis
+  under a TTL. Any API replica can answer for any job.
+- **At-least-once processing.** A worker claims a job with `BLMOVE` into a
+  processing list and holds a heartbeat-renewed lease. If the worker dies, the
+  lease lapses and a reaper requeues the job (tested by killing a worker
+  mid-parse).
+- **Event log, not pub/sub.** Each job has an append-only event list. SSE
+  replays it from `Last-Event-ID`, so reconnecting clients miss nothing.
+- **Security.** Access keys are hashed and compared in constant time, with a
+  uniform 404. The HTTP API only resolves registered component names, never
+  import paths. Per-job settings cannot touch secrets or redirect service
+  URLs (SSRF). Callback URLs are resolved and refused if non-public. Uploads
+  are size-capped. There is no built-in rate limiting — put a gateway in front
+  for that.
+
+## Output format
+
+Results are `gremlins.types.dicts.OpenContractDocExport`, the same
+`TypedDict` OpenContracts imports:
+
+```jsonc
+{
+  "title": "…", "description": "…", "content": "full extracted text",
+  "page_count": 23,
+  "pawls_file_content": [{"page": {"width": 612, "height": 792, "index": 0},
+                          "tokens": [{"x": 72.0, "y": 90.1, "width": 40.2, "height": 9.8, "text": "MASTER"}, …]}],
+  "labelled_text": [{"id": "…", "annotationLabel": "SECTION_HEADER", "rawText": "…", "page": 0,
+                     "annotation_json": {…}, "parent_id": null, "annotation_type": "TOKEN_LABEL",
+                     "structural": true}],
+  "relationships": [{"relationshipLabel": "…", "source_annotation_ids": […], "target_annotation_ids": […]}],
+  "doc_labels": []
+}
+```
+
+PDF annotations anchor to PAWLs tokens (`TOKEN_LABEL`). Text-like formats
+anchor to character spans (`SPAN_LABEL`). See
+[docs/opencontracts-integration.md](docs/opencontracts-integration.md) for
+feeding results back into OpenContracts.
+
+## Development
+
+```bash
+uv venv && uv pip install -e ".[dev]"
+uv pip install "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
+.venv/bin/pytest                       # unit + service tests (poppler-utils recommended)
+.venv/bin/ruff check src tests && .venv/bin/ruff format --check src tests
+python scripts/e2e_smoke.py --url http://localhost:8000   # against a running compose stack
+```
+
+Tests that need `en_core_web_lg` (the text parser's default model) skip when
+it isn't installed. The Docker image installs it.
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE). If you run a modified
+Gremlins as a network service, you must offer its users the modified source.
