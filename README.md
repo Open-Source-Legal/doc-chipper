@@ -244,11 +244,18 @@ The wire protocol and its guarantees are in [docs/extractor.md](docs/extractor.m
 | parser | `markdown` | Markdown | — (stores the text as-is) |
 | converter | `gotenberg` | doc, rtf, odt, ppt(x), xls(x), html, … → PDF | Gotenberg |
 | enricher | `pdf_outline` | PDF | Turns PDF bookmarks into `OC_SECTION` annotations |
+| enricher | `repeated_header_footer` | PDF | Flags running headers/footers (`REPEATED_HEADER`/`REPEATED_FOOTER`) |
+| enricher | `hyphen_join` | PDF, TXT, Markdown, DOCX | Flags words split across line breaks (`HYPHENATED_WORD`, joined word in `long_description`) |
+| enricher | `language` | PDF, TXT, Markdown, DOCX | Dominant language as a `LANGUAGE_<CODE>` doc label; other-language passages annotated |
 | thumbnailer | `pdf`, `docx`, `text` | first page / embedded thumbnail / rendered text | `gremlins[thumbnails]` |
 
 Each component's settings, and the environment variables that feed them, are
 listed by `GET /v1/components` and `gremlins components`.
 [docs/components.md](docs/components.md) has the full table.
+
+The three flagging enrichers never rewrite `content` or tokens. They add
+structural annotations and leave the choice to hide or join to the consumer,
+so character offsets stay valid.
 
 **Not included:** OpenContracts' embedders, rerankers, LLM providers,
 authority-source providers and the export post-processor (PDF redaction).

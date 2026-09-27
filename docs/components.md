@@ -150,6 +150,24 @@ _No settings._
 
 ## Enrichers
 
+### `hyphen_join` — Line-break Hyphenation Flagger
+
+`gremlins.enrichers.hyphenation_enricher.HyphenationEnricher` · handles: pdf, txt, md, docx
+
+Annotates words split by a hyphen at a line break, carrying the joined word, without changing the text.
+
+_No settings._
+
+### `language` — Language Flagger
+
+`gremlins.enrichers.language_enricher.LanguageEnricher` · handles: pdf, txt, md, docx
+
+Labels the document's dominant language and annotates passages in other languages, without changing the text.
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `min_words` | `GREMLINS_LANGUAGE_MIN_WORDS` | optional | `12` | Blocks with fewer words are not classified |
+
 ### `pdf_outline` — PDF Outline Enricher
 
 `gremlins.enrichers.pdf_outline_enricher.PdfOutlineEnricher` · handles: pdf
@@ -161,4 +179,16 @@ Reads a PDF's embedded /Outlines bookmarks and appends hierarchical OC_SECTION t
 | `fuzzy_match_threshold` |  | optional | `0.82` | Minimum similarity (0.0-1.0) for fuzzy-matching a bookmark title to text on its destination page. Bookmarks below this are dropped. |
 | `max_entries` |  | optional | `500` | Maximum number of OC_SECTION annotations emitted for a single document. |
 | `max_depth` |  | optional | `6` | Maximum /Outlines nesting depth walked; deeper branches are pruned. |
+
+### `repeated_header_footer` — Repeated Header/Footer Flagger
+
+`gremlins.enrichers.repeated_header_footer_enricher.RepeatedHeaderFooterEnricher` · handles: pdf
+
+Annotates running headers and footers (lines repeated in the page margins) without removing them from the text.
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `margin_fraction` | `GREMLINS_HEADER_FOOTER_MARGIN_FRACTION` | optional | `0.1` | Height of the top/bottom margin bands, as a fraction of the page |
+| `min_page_fraction` | `GREMLINS_HEADER_FOOTER_MIN_PAGE_FRACTION` | optional | `0.5` | Fraction of pages a margin line must appear on to be flagged |
+| `min_pages` | `GREMLINS_HEADER_FOOTER_MIN_PAGES` | optional | `3` | Documents with fewer pages are left unflagged |
 
