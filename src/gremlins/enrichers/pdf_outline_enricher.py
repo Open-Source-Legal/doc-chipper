@@ -20,6 +20,7 @@ A document with no usable outline is returned unchanged.
 
 import logging
 from dataclasses import dataclass, field
+from io import BytesIO
 from typing import ClassVar, Optional
 from uuid import uuid4
 
@@ -29,7 +30,9 @@ from gremlins.constants import (
     PDF_OUTLINE_MAX_DEPTH,
     PDF_OUTLINE_MAX_ENTRIES,
     PDF_OUTLINE_WALK_ITEM_MULTIPLIER,
+    TOKEN_LABEL,
 )
+from gremlins.core.document import DocumentInput
 from gremlins.core.enricher import BaseEnricher
 from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.settings_schema import (
@@ -49,6 +52,11 @@ from gremlins.utils.pdf_token_matching import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Prefix for enricher-emitted annotation ids. If parser output already uses
+# it, a random hex segment of OUTLINE_ID_UUID_HEX_CHARS is inserted.
+OUTLINE_ID_PREFIX = "enr_outline_"
+OUTLINE_ID_UUID_HEX_CHARS = 8
 
 
 @dataclass
@@ -90,8 +98,7 @@ def _walk_outline(
         nonlocal seq, processed
         if depth >= max_depth:
             logger.warning(
-                "PdfOutlineEnricher: pruning /Outlines branch deeper than "
-                "max_depth=%d",
+                "PdfOutlineEnricher: pruning /Outlines branch deeper than max_depth=%d",
                 max_depth,
             )
             return
@@ -99,7 +106,7 @@ def _walk_outline(
         while i < len(items):
             if len(nodes) >= max_entries:
                 logger.warning(
-                    "PdfOutlineEnricher: /Outlines truncated at " "max_entries=%d",
+                    "PdfOutlineEnricher: /Outlines truncated at max_entries=%d",
                     max_entries,
                 )
                 return
@@ -118,9 +125,7 @@ def _walk_outline(
                 i += 1
                 continue
             if id(item) in visited:
-                logger.warning(
-                    "PdfOutlineEnricher: skipping cyclic/duplicate " "/Outlines entry"
-                )
+                logger.warning("PdfOutlineEnricher: skipping cyclic/duplicate /Outlines entry")
                 i += 1
                 continue
             visited.add(id(item))
@@ -140,8 +145,7 @@ def _walk_outline(
                 page_index = reader.get_destination_page_number(item)
             except Exception as exc:  # unresolvable destination
                 logger.debug(
-                    "PdfOutlineEnricher: could not resolve destination "
-                    "page for %r: %s",
+                    "PdfOutlineEnricher: could not resolve destination page for %r: %s",
                     title,
                     exc,
                 )
@@ -214,8 +218,7 @@ class PdfOutlineEnricher(BaseEnricher):
                 "pipeline_setting": PipelineSetting(
                     setting_type=SettingType.OPTIONAL,
                     description=(
-                        "Maximum number of OC_SECTION annotations emitted "
-                        "for a single document."
+                        "Maximum number of OC_SECTION annotations emitted for a single document."
                     ),
                 )
             },
@@ -226,8 +229,7 @@ class PdfOutlineEnricher(BaseEnricher):
                 "pipeline_setting": PipelineSetting(
                     setting_type=SettingType.OPTIONAL,
                     description=(
-                        "Maximum /Outlines nesting depth walked; deeper "
-                        "branches are pruned."
+                        "Maximum /Outlines nesting depth walked; deeper branches are pruned."
                     ),
                 )
             },
@@ -240,8 +242,7 @@ class PdfOutlineEnricher(BaseEnricher):
 
     def _enrich_document_impl(
         self,
-        user_id: int,
-        doc_id: int,
+        document: DocumentInput,
         export_data: OpenContractDocExport,
         **all_kwargs,
     ) -> OpenContractDocExport:
@@ -249,25 +250,20 @@ class PdfOutlineEnricher(BaseEnricher):
 
         Returns ``export_data`` unchanged if the PDF has no usable outline or
         carries no PAWLs token data. Enrichment is strictly additive. An
-        unexpected error propagates to ``run_enrichers``, which isolates the
-        failure so a misbehaving enricher never fails document ingestion.
+        unexpected error propagates to the chain runner
+        (:func:`gremlins.pipeline.run_enrichers`), which isolates the failure
+        so a misbehaving enricher never fails document ingestion.
         """
         import pypdf
-        from django.core.files.storage import default_storage
 
-        from opencontractserver.annotations.models import TOKEN_LABEL
-        from opencontractserver.documents.models import Document
+        doc_label = document.label
 
         # --- Resolve settings (component settings < direct kwargs) ----------
         defaults = self.settings
         fuzzy_threshold = float(
             all_kwargs.get(
                 "fuzzy_match_threshold",
-                (
-                    defaults.fuzzy_match_threshold
-                    if defaults
-                    else PDF_OUTLINE_FUZZY_MATCH_THRESHOLD
-                ),
+                (defaults.fuzzy_match_threshold if defaults else PDF_OUTLINE_FUZZY_MATCH_THRESHOLD),
             )
         )
         max_entries = int(
@@ -287,53 +283,45 @@ class PdfOutlineEnricher(BaseEnricher):
         pawls_pages = export_data.get("pawls_file_content")
         if not pawls_pages or not isinstance(pawls_pages, list):
             logger.info(
-                "PdfOutlineEnricher: doc %s has no PAWLs token data; " "skipping.",
-                doc_id,
+                "PdfOutlineEnricher: doc %s has no PAWLs token data; skipping.",
+                doc_label,
             )
             return export_data
 
-        # --- Load the PDF and read its embedded outline ---------------------
-        document = Document.objects.get(pk=doc_id)
-        pdf_name = document.pdf_file.name if document.pdf_file else None
-        if not pdf_name:
-            logger.info("PdfOutlineEnricher: doc %s has no pdf_file; skipping.", doc_id)
+        # --- Read the PDF's embedded outline from the document bytes ---------
+        if not document.data:
+            logger.info("PdfOutlineEnricher: doc %s has no PDF bytes; skipping.", doc_label)
             return export_data
 
-        # pypdf streams from the open storage handle directly, so a large PDF
-        # is never fully buffered in memory. Everything that touches ``reader``
-        # therefore stays inside the ``with`` block.
-        with default_storage.open(pdf_name, "rb") as fh:
-            reader = pypdf.PdfReader(fh)
-            outline = reader.outline
-            if not outline:
-                logger.info(
-                    "PdfOutlineEnricher: doc %s PDF has no /Outlines "
-                    "bookmarks; skipping.",
-                    doc_id,
-                )
-                return export_data
+        reader = pypdf.PdfReader(BytesIO(bytes(document.data)))
+        outline = reader.outline
+        if not outline:
+            logger.info(
+                "PdfOutlineEnricher: doc %s PDF has no /Outlines bookmarks; skipping.",
+                doc_label,
+            )
+            return export_data
 
-            # --- ID prefix that cannot collide with parser-emitted ids ------
-            existing = export_data.get("labelled_text") or []
-            if not isinstance(existing, list):
-                existing = []
-            existing_ids = {
-                str(ann.get("id"))
-                for ann in existing
-                if isinstance(ann, dict) and ann.get("id") is not None
-            }
-            id_prefix = "enr_outline_"
-            if any(eid.startswith(id_prefix) for eid in existing_ids):
-                id_prefix = f"enr_outline_{uuid4().hex[:8]}_"
+        # --- ID prefix that cannot collide with parser-emitted ids ------
+        existing = export_data.get("labelled_text") or []
+        if not isinstance(existing, list):
+            existing = []
+        existing_ids = {
+            str(ann.get("id"))
+            for ann in existing
+            if isinstance(ann, dict) and ann.get("id") is not None
+        }
+        id_prefix = OUTLINE_ID_PREFIX
+        if any(eid.startswith(id_prefix) for eid in existing_ids):
+            id_prefix = f"{OUTLINE_ID_PREFIX}{uuid4().hex[:OUTLINE_ID_UUID_HEX_CHARS]}_"
 
-            # --- Walk the outline tree --------------------------------------
-            nodes = _walk_outline(reader, outline, id_prefix, max_entries, max_depth)
+        # --- Walk the outline tree --------------------------------------
+        nodes = _walk_outline(reader, outline, id_prefix, max_entries, max_depth)
 
         if not nodes:
             logger.info(
-                "PdfOutlineEnricher: doc %s outline yielded no usable "
-                "bookmarks; skipping.",
-                doc_id,
+                "PdfOutlineEnricher: doc %s outline yielded no usable bookmarks; skipping.",
+                doc_label,
             )
             return export_data
 
@@ -358,7 +346,7 @@ class PdfOutlineEnricher(BaseEnricher):
             logger.info(
                 "PdfOutlineEnricher: doc %s — no bookmark titles could be "
                 "anchored to page tokens; skipping.",
-                doc_id,
+                doc_label,
             )
             return export_data
 
@@ -368,7 +356,7 @@ class PdfOutlineEnricher(BaseEnricher):
         def nearest_matched_ancestor(node: _OutlineNode) -> Optional[str]:
             # ``seen`` guards against a cyclic parent_temp_id chain produced by
             # crafted/malformed outline data — without it this loop would spin
-            # forever on a document analytics platform that ingests untrusted PDFs.
+            # forever on a pipeline that ingests untrusted PDFs.
             pid = node.parent_temp_id
             seen: set[str] = set()
             while pid is not None and pid not in seen:
@@ -426,7 +414,7 @@ class PdfOutlineEnricher(BaseEnricher):
         logger.info(
             "PdfOutlineEnricher: doc %s — emitting %d OC_SECTION annotations "
             "(%d bookmark(s) dropped: title not found on destination page).",
-            doc_id,
+            doc_label,
             len(new_entries),
             dropped,
         )

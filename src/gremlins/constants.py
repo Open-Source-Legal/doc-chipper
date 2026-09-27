@@ -10,15 +10,16 @@ PDF_MIME_TYPE = "application/pdf"
 OCTET_STREAM_MIME_TYPE = "application/octet-stream"
 TEXT_MIME_TYPE = "text/plain"
 MARKDOWN_MIME_TYPE = "text/markdown"
-DOCX_MIME_TYPE = (
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-)
+DOCX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 # Label type each MIME type's structural annotations anchor to. PDF parsers
 # emit token-anchored annotations; text-like formats emit character spans.
 TOKEN_LABEL = "TOKEN_LABEL"
 SPAN_LABEL = "SPAN_LABEL"
 RELATIONSHIP_LABEL = "RELATIONSHIP_LABEL"
+DOC_TYPE_LABEL = "DOC_TYPE_LABEL"
+# Every valid ``annotation_type`` value (the values of OpenContracts' ``LABEL_TYPES`` choices).
+VALID_ANNOTATION_TYPES = frozenset({RELATIONSHIP_LABEL, DOC_TYPE_LABEL, TOKEN_LABEL, SPAN_LABEL})
 ANNOTATION_LABELS = {
     PDF_MIME_TYPE: TOKEN_LABEL,
     "application/txt": SPAN_LABEL,
@@ -33,6 +34,14 @@ GOTENBERG_CONVERTER_REQUEST_TIMEOUT_SECONDS = 300
 DEFAULT_GOTENBERG_SERVICE_URL = "http://gotenberg:3000"
 DOCLING_PARSER_REQUEST_TIMEOUT_SECONDS = 600
 WARP_INGEST_PARSER_REQUEST_TIMEOUT_SECONDS = 3600
+DOCXODUS_PARSER_REQUEST_TIMEOUT_SECONDS = 120
+
+# --- Remote parser payload limits ----------------------------------------------
+BYTES_PER_MEGABYTE = 1024 * 1024
+WARP_INGEST_MAX_FILE_SIZE_MB = 200
+DOCXODUS_MAX_FILE_SIZE_MB = 50
+# Characters of a failed remote-service response body quoted in error messages.
+REMOTE_SERVICE_ERROR_SNIPPET_CHARS = 500
 
 # --- Chunked (page-range) PDF parsing -------------------------------------------
 DEFAULT_MAX_PAGES_PER_CHUNK = 50
@@ -67,3 +76,15 @@ COMPACT_JSON_MAX_TOTAL_TOKENS = 50_000
 COMPACT_PAWLS_VERSION = 2
 COMPACT_PAWLS_COORDINATE_PRECISION = 1
 COMPACT_PAWLS_MAX_TOKENS_PER_PAGE = 100_000
+
+# --- Default component routing (FileTypeEnum value -> registered name) ---------
+DEFAULT_PARSERS = {"pdf": "docling", "docx": "docxodus", "txt": "text", "md": "markdown"}
+DEFAULT_THUMBNAILERS = {"pdf": "pdf", "docx": "docx", "txt": "text", "md": "text"}
+
+# --- PDF first-page thumbnails ---------------------------------------------------
+PDF_THUMBNAIL_RENDER_DPI = 100
+PDF_THUMBNAIL_RENDER_WIDTH_PX = 600
+# Grayscale cutoff separating ink from paper when locating the content box.
+PDF_THUMBNAIL_INK_THRESHOLD = 128
+# Fraction of the content box added back as margin around the crop.
+PDF_THUMBNAIL_MARGIN_RATIO = 0.05

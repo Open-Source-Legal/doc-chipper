@@ -2,10 +2,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Optional, cast
 
-from django.core.files.storage import default_storage
-
-from opencontractserver.annotations.models import SPAN_LABEL
-from opencontractserver.documents.models import Document
+from gremlins.constants import SPAN_LABEL
+from gremlins.core.document import DocumentInput
 from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.parser import BaseParser
 from gremlins.core.settings_schema import (
@@ -114,45 +112,35 @@ class TxtParser(BaseParser):
 
         if not specs:
             logger.warning(
-                "TxtParser received an empty chunker list; "
-                "falling back to DEFAULT_CHUNKERS."
+                "TxtParser received an empty chunker list; falling back to DEFAULT_CHUNKERS."
             )
             specs = DEFAULT_CHUNKERS
 
         return [get_chunker(spec) for spec in specs]
 
     def _parse_document_impl(
-        self, user_id: int, doc_id: int, **all_kwargs
+        self, document: DocumentInput, **all_kwargs
     ) -> Optional[OpenContractDocExport]:
         """
         Parse a text document into structural annotations using the
         configured chunking strategies.
 
+        The document bytes are decoded as UTF-8 (undecodable bytes are
+        replaced). The export ``description`` is taken from
+        ``document.description`` when present.
+
         Call-time ``chunkers=[...]`` in ``all_kwargs`` overrides the
         per-component settings for this invocation only — useful for
-        benchmark sweeps that want to compare strategies without touching
-        ``PipelineSettings``.
+        benchmark sweeps that want to compare strategies without
+        reconfiguring the component.
         """
-        logger.info(
-            f"TxtParser - Parsing doc {doc_id} for user {user_id} "
-            f"with effective kwargs: {all_kwargs}"
-        )
-
-        document = Document.objects.get(pk=doc_id)
-
-        if not document.txt_extract_file.name:
-            logger.error(f"No txt file found for document {doc_id}")
-            return None
-
-        txt_path = document.txt_extract_file.name
-        with default_storage.open(txt_path, mode="r") as txt_file:
-            text_content = txt_file.read()
+        logger.info(f"TxtParser - Parsing doc {document.label} with effective kwargs: {all_kwargs}")
 
         return self.parse_text(
-            text_content,
+            document.text(),
             title=document.title or "",
-            description=document.description or "",
-            doc_id=doc_id,
+            description=document.description,
+            doc_id=document.label,
             **all_kwargs,
         )
 
@@ -162,10 +150,13 @@ class TxtParser(BaseParser):
         *,
         title: str = "",
         description: str = "",
-        doc_id: int = 0,
+        doc_id: str = "",
         **all_kwargs,
     ) -> OpenContractDocExport:
-        """Parse decoded text without storage or database access; preserve offsets."""
+        """Parse already-decoded text into an export, preserving character offsets.
+
+        ``doc_id`` is used only in log lines.
+        """
         chunker_override = all_kwargs.get("chunkers")
         if chunker_override is not None and not isinstance(chunker_override, list):
             raise TypeError(
@@ -223,11 +214,11 @@ class TxtParser(BaseParser):
 def _make_label(label_name: str) -> AnnotationLabelPythonType:
     """Build the ``AnnotationLabelPythonType`` stub used for a chunker's label.
 
-    The caller fills in ``id`` post-import; we cast through ``dict`` so the
-    placeholder ``None`` doesn't violate the strict type surface here.
+    The importer assigns ``id``; we cast through ``dict`` so the placeholder
+    ``None`` doesn't violate the strict type surface here.
     """
     label: dict[str, Any] = {
-        "id": None,  # ID will be assigned when saved to the database
+        "id": None,  # Assigned by the importer when the export is persisted
         "color": "grey",
         "description": f"Structural {label_name.lower()} chunk",
         "icon": "expand",
@@ -238,9 +229,7 @@ def _make_label(label_name: str) -> AnnotationLabelPythonType:
     return cast(AnnotationLabelPythonType, label)
 
 
-def _annotation_for_chunk(
-    chunk: TextChunk, label_name: str
-) -> OpenContractsAnnotationPythonType:
+def _annotation_for_chunk(chunk: TextChunk, label_name: str) -> OpenContractsAnnotationPythonType:
     """Convert a :class:`TextChunk` into an ``OpenContractsAnnotationPythonType``."""
     span: TextSpanData = {
         "start": chunk.start,

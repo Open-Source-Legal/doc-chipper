@@ -14,7 +14,6 @@ import base64
 import gc
 import hashlib
 import io
-import json
 import logging
 import os
 from typing import TYPE_CHECKING, Any, Literal, Optional
@@ -26,13 +25,13 @@ from shapely.strtree import STRtree
 if TYPE_CHECKING:
     from PIL import Image as PILImage
 
+from gremlins.constants import DEFAULT_IMAGE_EXTRACTION_DPI as _DEFAULT_DPI
 from gremlins.types.dicts import (
     BoundingBoxPythonType,
     PawlsPagePythonType,
     PawlsTokenPythonType,
     TokenIdPythonType,
 )
-from gremlins.constants import DEFAULT_IMAGE_EXTRACTION_DPI as _DEFAULT_DPI
 from gremlins.utils.image_store import get_image_store
 
 logger = logging.getLogger(__name__)
@@ -40,9 +39,7 @@ logger = logging.getLogger(__name__)
 # Image size limits, overridable via environment variables:
 #   GREMLINS_MAX_IMAGE_SIZE_BYTES (default: 10MB per image)
 #   GREMLINS_MAX_TOTAL_IMAGES_SIZE_BYTES (default: 100MB per document)
-MAX_IMAGE_SIZE_BYTES = int(
-    os.environ.get("GREMLINS_MAX_IMAGE_SIZE_BYTES", 10 * 1024 * 1024)
-)
+MAX_IMAGE_SIZE_BYTES = int(os.environ.get("GREMLINS_MAX_IMAGE_SIZE_BYTES", 10 * 1024 * 1024))
 MAX_TOTAL_IMAGES_SIZE_BYTES = int(
     os.environ.get("GREMLINS_MAX_TOTAL_IMAGES_SIZE_BYTES", 100 * 1024 * 1024)
 )
@@ -50,9 +47,7 @@ MAX_TOTAL_IMAGES_SIZE_BYTES = int(
 # Default DPI for rasterising PDF pages when an embedded image stream cannot be
 # decoded directly. Higher values produce sharper crops but proportionally
 # larger in-memory page buffers (peak page-render RSS scales as ~DPI^2).
-DEFAULT_IMAGE_EXTRACTION_DPI = int(
-    os.environ.get("GREMLINS_IMAGE_EXTRACTION_DPI", _DEFAULT_DPI)
-)
+DEFAULT_IMAGE_EXTRACTION_DPI = int(os.environ.get("GREMLINS_IMAGE_EXTRACTION_DPI", _DEFAULT_DPI))
 
 # After processing this many pages during image extraction, force a full
 # garbage collection. This keeps peak RSS bounded by a small constant
@@ -113,14 +108,11 @@ def has_extractable_text(pdf_bytes: bytes, min_chars: int = 10) -> bool:
                         logger.debug(f"Text found on page {i + 1} using pdfplumber.")
                         return True
                 except Exception as page_error:
-                    logger.warning(
-                        f"Could not extract text from page {i + 1}: {page_error}"
-                    )
+                    logger.warning(f"Could not extract text from page {i + 1}: {page_error}")
                     continue
 
             logger.info(
-                f"No significant text found in first {pages_to_check} pages. "
-                "PDF may be scanned."
+                f"No significant text found in first {pages_to_check} pages. PDF may be scanned."
             )
             return False
 
@@ -242,7 +234,7 @@ def extract_pawls_tokens_from_pdf(
                     token_indices_by_page[page_num_0based] = np.array([], dtype=np.intp)
                     continue
 
-                for token_index, word in enumerate(words):
+                for word in words:
                     # pdfplumber coordinates: x0, top, x1, bottom (origin top-left)
                     x0 = float(word["x0"]) * scale_x
                     top = float(word["top"]) * scale_y
@@ -282,9 +274,7 @@ def extract_pawls_tokens_from_pdf(
                 # Build spatial index for the page if tokens were found
                 if current_page_geometries:
                     geometries_array = np.array(current_page_geometries)
-                    token_indices_array = np.array(
-                        current_page_token_indices, dtype=np.intp
-                    )
+                    token_indices_array = np.array(current_page_token_indices, dtype=np.intp)
                     spatial_index = STRtree(geometries_array)
                     spatial_indices_by_page[page_num_0based] = spatial_index
                     tokens_by_page[page_num_0based] = current_page_tokens
@@ -383,9 +373,7 @@ def find_tokens_in_bbox(
             return []
 
         # Filter to only valid indices
-        valid_indices = candidate_indices[
-            candidate_indices < len(spatial_index.geometries)
-        ]
+        valid_indices = candidate_indices[candidate_indices < len(spatial_index.geometries)]
 
         if len(valid_indices) == 0:
             return []
@@ -412,8 +400,7 @@ def find_tokens_in_bbox(
 
         # Create token reference list
         token_refs: list[TokenIdPythonType] = [
-            {"pageIndex": page_idx, "tokenIndex": int(idx)}
-            for idx in sorted(result_token_indices)
+            {"pageIndex": page_idx, "tokenIndex": int(idx)} for idx in sorted(result_token_indices)
         ]
 
         return token_refs
@@ -664,9 +651,7 @@ def _extract_images_for_page(
 
                 # Skip images that are too small
                 if width < min_width or height < min_height:
-                    logger.debug(
-                        f"Skipping small image on page {page_idx}: " f"{width}x{height}"
-                    )
+                    logger.debug(f"Skipping small image on page {page_idx}: {width}x{height}")
                     continue
 
                 # Method 1: Try to get image stream directly
@@ -698,9 +683,7 @@ def _extract_images_for_page(
                         )
 
                 if pil_image is None:
-                    logger.debug(
-                        f"Could not extract image {img_idx} on page {page_idx}"
-                    )
+                    logger.debug(f"Could not extract image {img_idx} on page {page_idx}")
                     continue
 
                 # Convert to target format
@@ -730,10 +713,7 @@ def _extract_images_for_page(
                     continue
 
                 # Check document-level total size limit
-                if (
-                    running_total_size + bytes_added + image_size
-                    > MAX_TOTAL_IMAGES_SIZE_BYTES
-                ):
+                if running_total_size + bytes_added + image_size > MAX_TOTAL_IMAGES_SIZE_BYTES:
                     logger.warning(
                         f"Document image size limit reached "
                         f"({MAX_TOTAL_IMAGES_SIZE_BYTES} bytes), "
@@ -775,14 +755,10 @@ def _extract_images_for_page(
                         image_token["image_path"] = saved_path
                     else:
                         # Fallback to base64 if storage fails
-                        image_token["base64_data"] = base64.b64encode(
-                            image_bytes
-                        ).decode("utf-8")
+                        image_token["base64_data"] = base64.b64encode(image_bytes).decode("utf-8")
                 else:
                     # No storage path - embed as base64 (not recommended)
-                    image_token["base64_data"] = base64.b64encode(image_bytes).decode(
-                        "utf-8"
-                    )
+                    image_token["base64_data"] = base64.b64encode(image_bytes).decode("utf-8")
 
                 page_images.append(image_token)
                 logger.debug(
@@ -791,10 +767,7 @@ def _extract_images_for_page(
                 )
 
             except Exception as img_error:
-                logger.warning(
-                    f"Error extracting image {img_idx} on page {page_idx}: "
-                    f"{img_error}"
-                )
+                logger.warning(f"Error extracting image {img_idx} on page {page_idx}: {img_error}")
                 continue
             finally:
                 # Release per-image buffers eagerly. Without this, the largest
@@ -1048,9 +1021,7 @@ def crop_image_from_pdf(
                 image_token["image_path"] = saved_path
             else:
                 # Fallback to base64 if storage fails
-                image_token["base64_data"] = base64.b64encode(image_bytes).decode(
-                    "utf-8"
-                )
+                image_token["base64_data"] = base64.b64encode(image_bytes).decode("utf-8")
         else:
             # No storage path - embed as base64 (not recommended for large images)
             image_token["base64_data"] = base64.b64encode(image_bytes).decode("utf-8")
@@ -1092,9 +1063,7 @@ def get_image_as_base64(
         if image_bytes:
             return base64.b64encode(image_bytes).decode("utf-8")
         else:
-            logger.warning(
-                f"Failed to load image from storage: {image_token['image_path']}"
-            )
+            logger.warning(f"Failed to load image from storage: {image_token['image_path']}")
             return None
 
     return None

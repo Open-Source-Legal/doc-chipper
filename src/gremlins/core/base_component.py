@@ -72,9 +72,7 @@ class PipelineComponentBase(ABC):
         """
         super().__init__()
         self._full_class_path = f"{self.__class__.__module__}.{self.__class__.__name__}"
-        self._explicit_settings: dict[str, Any] = deepcopy(
-            dict(component_settings or {})
-        )
+        self._explicit_settings: dict[str, Any] = deepcopy(dict(component_settings or {}))
         self._environ: Mapping[str, str] = os.environ if environ is None else environ
         self._component_settings_cache: Optional[dict[str, Any]] = None
         self._settings: Optional[Any] = self._load_settings(strict=False)
@@ -99,20 +97,15 @@ class PipelineComponentBase(ABC):
 
         settings_dict = self.get_component_settings()
         try:
-            return create_settings_instance(
-                self.__class__, settings_dict, strict=strict
-            )
+            return create_settings_instance(self.__class__, settings_dict, strict=strict)
         except ConfigurationError:
             if strict:
                 raise
             logger.warning(
-                "Component '%s' has missing required settings. "
-                "Using defaults where available.",
+                "Component '%s' has missing required settings. Using defaults where available.",
                 self._full_class_path,
             )
-            return create_settings_instance(
-                self.__class__, settings_dict, strict=False
-            )
+            return create_settings_instance(self.__class__, settings_dict, strict=False)
 
     def reload_settings(self, strict: bool = False) -> Optional[Any]:
         """Re-resolve settings (e.g. after the environment changed)."""
@@ -141,16 +134,28 @@ class PipelineComponentBase(ABC):
         """Resolved settings as a plain dict (a defensive deep copy).
 
         Explicit values win; env vars fill only fields without an explicit
-        value; fields with neither are left out so the dataclass default
-        applies. Explicit keys outside the schema pass through unchanged so
+        value (empty env vars count as unset; set ones are coerced to the
+        field's type); fields with neither are left out so the dataclass
+        default applies. Explicit keys outside the schema pass through unchanged so
         schema-less components can still receive configuration.
         """
         if self._component_settings_cache is None:
+            from gremlins.core.settings_schema import _coerce_value
+
             resolved: dict[str, Any] = {}
             for name, info in self.get_settings_schema().items():
                 env_var = info.get("env_var")
-                if env_var and env_var in self._environ:
-                    resolved[name] = self._environ[env_var]
+                if not env_var:
+                    continue
+                raw = self._environ.get(env_var)
+                # An empty env var (``FOO=`` in a compose file) means "not
+                # set": leave the field out so the dataclass default applies.
+                if raw is None or raw == "":
+                    continue
+                # Env values are always strings; coerce them to the field's
+                # type so call-time kwargs (merge_kwargs) and validators see
+                # e.g. ``False`` rather than the truthy string ``"false"``.
+                resolved[name] = _coerce_value(raw, info.get("python_type", ""))
             resolved.update(self._explicit_settings)
             self._component_settings_cache = resolved
         return deepcopy(self._component_settings_cache)

@@ -29,6 +29,8 @@ class DocumentInput:
             multipart upload name for remote parsers).
         mime_type: MIME type. When omitted it is inferred from ``filename``.
         title: Optional human-readable title.
+        description: Optional description carried into the export's
+            ``description`` field.
         document_id: Opaque caller-supplied identifier used only in log lines
             and derived filenames (``doc_<id>.pdf``). Never dereferenced.
         metadata: Free-form caller metadata carried through untouched.
@@ -38,6 +40,7 @@ class DocumentInput:
     filename: str = "document"
     mime_type: str = ""
     title: str = ""
+    description: str = ""
     document_id: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -53,9 +56,7 @@ class DocumentInput:
     ) -> "DocumentInput":
         """Build a DocumentInput from a file on disk."""
         p = Path(path)
-        return cls(
-            data=p.read_bytes(), filename=p.name, mime_type=mime_type, **kwargs
-        )
+        return cls(data=p.read_bytes(), filename=p.name, mime_type=mime_type, **kwargs)
 
     @property
     def size(self) -> int:
@@ -81,15 +82,14 @@ class DocumentInput:
         """Decode the payload as text, replacing undecodable bytes."""
         return bytes(self.data).decode(encoding, errors="replace")
 
-    def with_data(
-        self, data: bytes, *, filename: str, mime_type: str
-    ) -> "DocumentInput":
+    def with_data(self, data: bytes, *, filename: str, mime_type: str) -> "DocumentInput":
         """Return a copy carrying new bytes (used after file conversion)."""
         return DocumentInput(
             data=data,
             filename=filename,
             mime_type=mime_type,
             title=self.title,
+            description=self.description,
             document_id=self.document_id,
             metadata=dict(self.metadata),
         )

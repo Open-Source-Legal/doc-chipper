@@ -3,7 +3,10 @@ from io import BytesIO
 from typing import Optional
 
 from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.thumbnailer import BaseThumbnailGenerator
+from gremlins.core.thumbnailer import (
+    DEFAULT_THUMBNAIL_DIMENSIONS,
+    BaseThumbnailGenerator,
+)
 from gremlins.utils.files import create_text_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -16,9 +19,9 @@ class TextThumbnailGenerator(BaseThumbnailGenerator):
 
     title = "Text Thumbnail Generator"
     description = "Generates a thumbnail image from text content."
-    author = "Your Name"
+    author = "OpenContracts Team"
     dependencies = []
-    supported_file_types = [FileTypeEnum.TXT]
+    supported_file_types = [FileTypeEnum.TXT, FileTypeEnum.MD]
 
     def __init__(self, **kwargs_super):
         """Initializes the TextThumbnailGenerator."""
@@ -40,8 +43,8 @@ class TextThumbnailGenerator(BaseThumbnailGenerator):
             Optional[Tuple[bytes, str]]: A tuple containing the thumbnail image bytes and file extension,
                                          or None if an error occurs.
         """
-        height = all_kwargs.get("height", 300)
-        width = all_kwargs.get("width", 300)
+        height = all_kwargs.get("height", DEFAULT_THUMBNAIL_DIMENSIONS["height"])
+        width = all_kwargs.get("width", DEFAULT_THUMBNAIL_DIMENSIONS["width"])
         logger.debug(
             f"TextThumbnailGenerator generating with height={height}, width={width}. All kwargs: {all_kwargs}"
         )
@@ -56,10 +59,4 @@ class TextThumbnailGenerator(BaseThumbnailGenerator):
                 image_bytes = image_bytes_io.getvalue()
                 return image_bytes, "png"
 
-        # Optionally, handle pdf_bytes if txt_content is not available
-        if pdf_bytes:
-            # Logic to generate thumbnail from PDF bytes (not implemented here)
-            pass
-
-        # If neither txt_content nor pdf_bytes could generate a thumbnail
         return None

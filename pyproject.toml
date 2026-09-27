@@ -38,8 +38,9 @@ thumbnails = [
   "opencv-python-headless>=4.9",
   "numpy>=1.26",
 ]
-# Sentence chunking for the plain-text parser (install a model separately,
-# e.g. `python -m spacy download en_core_web_sm`).
+# Sentence chunking for the plain-text parser. The default sentence chunker
+# loads en_core_web_lg: `python -m spacy download en_core_web_lg` (or select
+# another model per job via the chunker's "model" option).
 text = ["spacy>=3.7"]
 llamaparse = ["llama-parse>=0.5", "gremlins[pdf]"]
 gcp = ["google-auth>=2.30"]
@@ -109,4 +110,4 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
-ignore = ["E501", "B008", "UP007", "UP045"]
+ignore = ["E501", "B008", "B024", "UP007", "UP037", "UP042", "UP045"]

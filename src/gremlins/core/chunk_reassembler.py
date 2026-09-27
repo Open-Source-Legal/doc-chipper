@@ -1,24 +1,24 @@
 """Incremental reassembly of per-chunk OpenContractDocExport results.
 
-Accepts one chunk result at a time (``add_chunk``) so the chunked-parse Celery
-callback can stream results from storage without holding them all in memory,
-then produces a single merged document (``finalize``). The list-based
-``_reassemble_chunk_results`` in ``chunked_parser`` delegates here.
+Accepts one chunk result at a time (``add_chunk``) so a caller can fold results
+in as they arrive without holding them all, then produces a single merged
+document (``finalize``). The list-based ``_reassemble_chunk_results`` in
+``chunked_parser`` delegates here.
 """
 
 import logging
 from typing import Any, Optional
 
-from gremlins.utils.compact_json import (
-    is_span_format,
-    iter_page_annotations,
-    offset_annotation_json,
-)
 from gremlins.types.dicts import (
     OpenContractDocExport,
     OpenContractsAnnotationPythonType,
     OpenContractsRelationshipPythonType,
     PawlsPagePythonType,
+)
+from gremlins.utils.compact_json import (
+    is_span_format,
+    iter_page_annotations,
+    offset_annotation_json,
 )
 
 logger = logging.getLogger(__name__)
@@ -111,9 +111,7 @@ def offset_annotation(
     # Offset annotation_json page keys and token references
     annotation_json = annotation.get("annotation_json")
     if isinstance(annotation_json, dict):
-        annotation["annotation_json"] = offset_annotation_json(
-            annotation_json, page_offset
-        )
+        annotation["annotation_json"] = offset_annotation_json(annotation_json, page_offset)
 
 
 def offset_relationship(

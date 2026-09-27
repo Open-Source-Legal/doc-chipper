@@ -59,9 +59,7 @@ class BaseFileConverter(PipelineComponentBase, ABC):
         super().__init__(**kwargs)
 
     @abstractmethod
-    def _convert_to_pdf_impl(
-        self, file_bytes: bytes, filename: str, **all_kwargs
-    ) -> bytes | None:
+    def _convert_to_pdf_impl(self, file_bytes: bytes, filename: str, **all_kwargs) -> bytes | None:
         """
         Abstract internal method to convert a file to PDF.
         Concrete subclasses must implement this method.
@@ -82,9 +80,7 @@ class BaseFileConverter(PipelineComponentBase, ABC):
         """
         pass
 
-    def convert_to_pdf(
-        self, file_bytes: bytes, filename: str, **direct_kwargs
-    ) -> bytes | None:
+    def convert_to_pdf(self, file_bytes: bytes, filename: str, **direct_kwargs) -> bytes | None:
         """
         Convert a file to PDF, automatically injecting component settings.
 
@@ -121,9 +117,7 @@ class BaseFileConverter(PipelineComponentBase, ABC):
             configured_raw = getattr(settings_obj, "convert_extensions", "") or ""
 
         requested = {
-            normalize_extension(part)
-            for part in configured_raw.split(",")
-            if part.strip()
+            normalize_extension(part) for part in configured_raw.split(",") if part.strip()
         }
         if not requested:
             return frozenset(supported)
@@ -149,10 +143,16 @@ class BaseFileConverter(PipelineComponentBase, ABC):
         )
         pdf_bytes = self.convert_to_pdf(bytes(document.data), document.filename, **kwargs)
         if not pdf_bytes:
+            # Transient, matching OpenContracts: an empty response is usually a
+            # conversion-service hiccup rather than a property of the file.
             raise FileConversionError(
                 f"{self.__class__.__name__} produced no PDF for {document.label}",
-                is_transient=False,
+                is_transient=True,
             )
-        return document.with_data(
+        converted = document.with_data(
             pdf_bytes, filename=f"{document.stem}.pdf", mime_type=PDF_MIME_TYPE
         )
+        # Keep the source's provenance on the converted document.
+        converted.metadata.setdefault("source_filename", document.filename)
+        converted.metadata.setdefault("source_mime_type", document.mime_type)
+        return converted

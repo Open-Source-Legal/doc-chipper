@@ -13,9 +13,7 @@ logger = logging.getLogger(__name__)
 
 # Printable characters by byte value, used by ``is_plaintext_content``.
 PRINTABLE_BYTES = set(
-    bytes(
-        string.ascii_letters + string.digits + string.punctuation + " \t\n\r", "ascii"
-    )
+    bytes(string.ascii_letters + string.digits + string.punctuation + " \t\n\r", "ascii")
 )
 
 

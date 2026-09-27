@@ -139,9 +139,7 @@ def calculate_page_chunks_with_overlap(
     if max_pages_per_chunk <= 0:
         raise ValueError(f"max_pages_per_chunk must be > 0, got {max_pages_per_chunk}")
     if min_pages_for_chunking <= 0:
-        raise ValueError(
-            f"min_pages_for_chunking must be > 0, got {min_pages_for_chunking}"
-        )
+        raise ValueError(f"min_pages_for_chunking must be > 0, got {min_pages_for_chunking}")
     if overlap < 0:
         raise ValueError(f"overlap must be >= 0, got {overlap}")
     # Validated up front regardless of whether the document is below the

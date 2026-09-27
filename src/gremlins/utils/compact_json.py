@@ -314,9 +314,7 @@ def expand_annotation_json(
         else:
             indices = []
 
-        page_entry["tokensJsons"] = [
-            {"pageIndex": page_idx, "tokenIndex": idx} for idx in indices
-        ]
+        page_entry["tokensJsons"] = [{"pageIndex": page_idx, "tokenIndex": idx} for idx in indices]
 
         # rawText is not stored in v2; use the model-level raw_text
         page_entry["rawText"] = raw_text

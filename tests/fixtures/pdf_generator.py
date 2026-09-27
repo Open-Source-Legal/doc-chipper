@@ -268,9 +268,7 @@ def create_pdf_with_chart_figure(
 
     # Intro text
     c.setFont("Helvetica", 12)
-    c.drawString(
-        72, height - 110, f"This report shows {chart_title.lower()} over time."
-    )
+    c.drawString(72, height - 110, f"This report shows {chart_title.lower()} over time.")
 
     # Chart title
     c.setFont("Helvetica-Bold", 14)

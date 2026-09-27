@@ -51,8 +51,7 @@ def redact_sensitive_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
             result[k] = redact_sensitive_kwargs(v)
         elif isinstance(v, list):
             result[k] = [
-                redact_sensitive_kwargs(item) if isinstance(item, dict) else item
-                for item in v
+                redact_sensitive_kwargs(item) if isinstance(item, dict) else item for item in v
             ]
         else:
             result[k] = v

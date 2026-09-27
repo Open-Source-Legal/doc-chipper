@@ -1,8 +1,14 @@
 import logging
 from typing import Optional
 
+from gremlins.constants import (
+    PDF_THUMBNAIL_INK_THRESHOLD,
+    PDF_THUMBNAIL_MARGIN_RATIO,
+    PDF_THUMBNAIL_RENDER_DPI,
+    PDF_THUMBNAIL_RENDER_WIDTH_PX,
+)
+
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
 
 
 def pdf_thumbnail_from_bytes(
@@ -23,15 +29,11 @@ def pdf_thumbnail_from_bytes(
         Optional[tuple[bytes, str]]: A tuple containing the thumbnail image bytes and extension.
     """
     import io
-    import logging
 
     import cv2
     import numpy as np
     from pdf2image import convert_from_bytes
     from PIL import Image
-
-    logger = logging.getLogger(__name__)
-    logger.setLevel(logging.DEBUG)
 
     def add_margin(
         pil_img: Image.Image, top: int, right: int, bottom: int, left: int, color: tuple
@@ -61,7 +63,12 @@ def pdf_thumbnail_from_bytes(
     try:
         # Convert PDF bytes to image of the first page
         page_one_image = convert_from_bytes(
-            pdf_bytes, dpi=100, first_page=1, last_page=1, fmt="jpeg", size=(600, None)
+            pdf_bytes,
+            dpi=PDF_THUMBNAIL_RENDER_DPI,
+            first_page=1,
+            last_page=1,
+            fmt="jpeg",
+            size=(PDF_THUMBNAIL_RENDER_WIDTH_PX, None),
         )[0]
 
         # Convert PIL Image to OpenCV format
@@ -69,7 +76,7 @@ def pdf_thumbnail_from_bytes(
         gray = cv2.cvtColor(opencv_image, cv2.COLOR_BGR2GRAY)
 
         # Invert image (white text on black background)
-        inverted_gray = 255 * (gray < 128).astype(np.uint8)
+        inverted_gray = 255 * (gray < PDF_THUMBNAIL_INK_THRESHOLD).astype(np.uint8)
 
         # Noise filtering
         kernel = np.ones((2, 2), np.uint8)
@@ -86,25 +93,21 @@ def pdf_thumbnail_from_bytes(
         width, height = page_one_image_cropped.size
         page_one_image_cropped_padded = add_margin(
             page_one_image_cropped,
-            int(height * 0.05 / 2),
-            int(width * 0.05 / 2),
-            int(height * 0.05 / 2),
-            int(width * 0.05 / 2),
+            int(height * PDF_THUMBNAIL_MARGIN_RATIO / 2),
+            int(width * PDF_THUMBNAIL_MARGIN_RATIO / 2),
+            int(height * PDF_THUMBNAIL_MARGIN_RATIO / 2),
+            int(width * PDF_THUMBNAIL_MARGIN_RATIO / 2),
             (255, 255, 255),
         )
 
         # Expand image to a square
-        page_one_image_square = expand2square(
-            page_one_image_cropped_padded, (255, 255, 255)
-        )
+        page_one_image_square = expand2square(page_one_image_cropped_padded, (255, 255, 255))
 
         # Resize image to thumbnail_size
         page_one_image_square.thumbnail(thumbnail_size)
 
         # Crop the image to crop_size
-        page_one_image_final = page_one_image_square.crop(
-            (0, 0, crop_size[0], crop_size[1])
-        )
+        page_one_image_final = page_one_image_square.crop((0, 0, crop_size[0], crop_size[1]))
 
         # Save the image to a BytesIO stream
         image_io = io.BytesIO()

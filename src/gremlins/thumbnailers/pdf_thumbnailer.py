@@ -7,7 +7,10 @@ from gremlins.core.settings_schema import (
     PipelineSetting,
     SettingType,
 )
-from gremlins.core.thumbnailer import BaseThumbnailGenerator
+from gremlins.core.thumbnailer import (
+    DEFAULT_THUMBNAIL_DIMENSIONS,
+    BaseThumbnailGenerator,
+)
 from gremlins.utils.pdf_thumbnail import pdf_thumbnail_from_bytes
 
 logger = logging.getLogger(__name__)
@@ -17,8 +20,8 @@ class PdfThumbnailGenerator(BaseThumbnailGenerator):
     """
     A thumbnail generator that creates thumbnails from PDF files.
 
-    Settings are loaded from PipelineSettings database. Use the management
-    command `migrate_pipeline_settings` to seed initial values from environment.
+    ``height``/``width`` resolve from explicit component settings, then the
+    dataclass defaults (see :class:`PipelineComponentBase`).
     """
 
     title = "PDF Thumbnail Generator"
@@ -32,7 +35,7 @@ class PdfThumbnailGenerator(BaseThumbnailGenerator):
         """Configuration schema for PdfThumbnailGenerator."""
 
         height: int = field(
-            default=300,
+            default=DEFAULT_THUMBNAIL_DIMENSIONS["height"],
             metadata={
                 "pipeline_setting": PipelineSetting(
                     setting_type=SettingType.OPTIONAL,
@@ -41,7 +44,7 @@ class PdfThumbnailGenerator(BaseThumbnailGenerator):
             },
         )
         width: int = field(
-            default=300,
+            default=DEFAULT_THUMBNAIL_DIMENSIONS["width"],
             metadata={
                 "pipeline_setting": PipelineSetting(
                     setting_type=SettingType.OPTIONAL,
@@ -70,8 +73,8 @@ class PdfThumbnailGenerator(BaseThumbnailGenerator):
             Optional[Tuple[bytes, str]]: A tuple containing the thumbnail image bytes and file extension,
                                          or None if an error occurs.
         """
-        height = all_kwargs.get("height", 300)
-        width = all_kwargs.get("width", 300)
+        height = all_kwargs.get("height", DEFAULT_THUMBNAIL_DIMENSIONS["height"])
+        width = all_kwargs.get("width", DEFAULT_THUMBNAIL_DIMENSIONS["width"])
         logger.debug(
             f"PdfThumbnailGenerator generating with height={height}, width={width}. All kwargs: {all_kwargs}"
         )

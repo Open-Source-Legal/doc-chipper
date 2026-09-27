@@ -4,13 +4,14 @@ Gotenberg-powered file converter.
 Delegates file-to-PDF conversion to a Gotenberg service
 (https://github.com/gotenberg/gotenberg) via its LibreOffice route
 (``POST /forms/libreoffice/convert``). Gotenberg runs LibreOffice inside its
-own container, so OpenContracts gains conversion for the full LibreOffice
+own container, so Gremlins gains conversion for the full LibreOffice
 import-filter catalogue (legacy Office, OpenDocument, iWork, WordPerfect,
-HTML, images, ...) without bundling LibreOffice into the Django image.
+HTML, images, ...) without bundling LibreOffice into its own image.
 """
 
 import logging
 from dataclasses import dataclass, field
+from http import HTTPStatus
 
 import requests
 from requests.exceptions import ConnectionError, RequestException, Timeout
@@ -32,9 +33,16 @@ logger = logging.getLogger(__name__)
 # service URL.
 LIBREOFFICE_CONVERT_ROUTE = "/forms/libreoffice/convert"
 
+# Every PDF body starts with this signature; anything else means the URL does
+# not point at Gotenberg's conversion route.
+PDF_SIGNATURE = b"%PDF"
+
+# How much of an error response body is echoed into the raised error message.
+ERROR_RESPONSE_PREVIEW_CHARS = 500
+
 # Every extension Gotenberg's LibreOffice route accepts (see
 # https://gotenberg.dev/docs/routes#office-documents-into-pdfs-route), MINUS
-# the formats OpenContracts parses natively — pdf, txt, and docx stay on their
+# the formats Gremlins parses natively — pdf, txt, and docx stay on their
 # existing parser paths and are never converted (so .doc converts, .docx does
 # not). ``BaseFileConverter.get_enabled_extensions`` additionally subtracts
 # NATIVE_PIPELINE_EXTENSIONS as defense in depth.
@@ -227,9 +235,9 @@ class GotenbergFileConverter(BaseFileConverter):
             },
         )
 
-    def __init__(self):
-        """Initialize the converter with settings from PipelineSettings."""
-        super().__init__()
+    def __init__(self, **kwargs):
+        """Initialize the converter from resolved component settings."""
+        super().__init__(**kwargs)
         s = self.settings if self.settings is not None else self.Settings()
         self.service_url = s.service_url or DEFAULT_GOTENBERG_SERVICE_URL
         self.request_timeout = s.request_timeout
@@ -238,9 +246,7 @@ class GotenbergFileConverter(BaseFileConverter):
             f"{self.service_url}, timeout: {self.request_timeout}s"
         )
 
-    def _convert_to_pdf_impl(
-        self, file_bytes: bytes, filename: str, **all_kwargs
-    ) -> bytes:
+    def _convert_to_pdf_impl(self, file_bytes: bytes, filename: str, **all_kwargs) -> bytes:
         """
         POST the source file to Gotenberg's LibreOffice route and return the
         converted PDF bytes.
@@ -275,17 +281,14 @@ class GotenbergFileConverter(BaseFileConverter):
                 timeout=request_timeout,
             )
             response.raise_for_status()
-        except Timeout:
-            msg = (
-                f"Gotenberg conversion of '{filename}' timed out after "
-                f"{request_timeout} seconds"
-            )
+        except Timeout as e:
+            msg = f"Gotenberg conversion of '{filename}' timed out after {request_timeout} seconds"
             logger.error(msg)
-            raise FileConversionError(msg, is_transient=True)
-        except ConnectionError:
+            raise FileConversionError(msg, is_transient=True) from e
+        except ConnectionError as e:
             msg = f"Failed to connect to Gotenberg service at {endpoint}"
             logger.error(msg)
-            raise FileConversionError(msg, is_transient=True)
+            raise FileConversionError(msg, is_transient=True) from e
         except RequestException as e:
             # 4xx = the file itself is unconvertible (permanent); 5xx =
             # service-side trouble that may clear on retry (transient).
@@ -294,8 +297,8 @@ class GotenbergFileConverter(BaseFileConverter):
             response_text = ""
             if e.response is not None:
                 status_code = e.response.status_code
-                response_text = e.response.text[:500]
-                if 400 <= status_code < 500:
+                response_text = e.response.text[:ERROR_RESPONSE_PREVIEW_CHARS]
+                if HTTPStatus.BAD_REQUEST <= status_code < HTTPStatus.INTERNAL_SERVER_ERROR:
                     is_transient = False
 
             msg = f"Gotenberg conversion of '{filename}' failed: {e}"
@@ -304,10 +307,10 @@ class GotenbergFileConverter(BaseFileConverter):
             if response_text:
                 msg += f" - Response: {response_text}"
             logger.error(msg)
-            raise FileConversionError(msg, is_transient=is_transient)
+            raise FileConversionError(msg, is_transient=is_transient) from e
 
         content = response.content
-        if not content or not content.startswith(b"%PDF"):
+        if not content or not content.startswith(PDF_SIGNATURE):
             # A 200 whose body is not a PDF means the URL points at something
             # that is not Gotenberg's conversion route — retrying won't help.
             msg = (

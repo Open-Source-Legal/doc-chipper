@@ -21,6 +21,14 @@ from gremlins.core.exceptions import (
 
 __version__ = "0.1.0"
 
+
+def get_parser(name, component_settings=None):
+    """Instantiate a parser by registered name or dotted class path."""
+    from gremlins.registry import get_parser as _get_parser
+
+    return _get_parser(name, component_settings)
+
+
 __all__ = [
     "DocumentInput",
     "DocumentEnrichmentError",
@@ -28,5 +36,6 @@ __all__ = [
     "DocumentThumbnailError",
     "FileConversionError",
     "GremlinsError",
+    "get_parser",
     "__version__",
 ]

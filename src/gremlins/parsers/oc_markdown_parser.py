@@ -1,11 +1,10 @@
 import logging
 from typing import Optional
 
-from opencontractserver.documents.models import Document
+from gremlins.core.document import DocumentInput
 from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.parser import BaseParser
 from gremlins.types.dicts import OpenContractDocExport
-from gremlins.utils.files import read_field_file_text
 
 logger = logging.getLogger(__name__)
 
@@ -26,24 +25,20 @@ class MarkdownParser(BaseParser):
     supported_file_types = [FileTypeEnum.MD]
 
     def _parse_document_impl(
-        self, user_id: int, doc_id: int, **all_kwargs
+        self, document: DocumentInput, **all_kwargs
     ) -> Optional[OpenContractDocExport]:
-        logger.info(
-            f"MarkdownParser - Storing doc {doc_id} for user {user_id} (no-op parse)"
-        )
+        """Return the document's decoded text with no annotations.
 
-        document = Document.objects.get(pk=doc_id)
-
-        if not document.txt_extract_file.name:
-            logger.error(f"No txt file found for document {doc_id}")
-            return None
-
-        text_content = read_field_file_text(document.txt_extract_file)
+        The bytes are decoded as UTF-8 (undecodable bytes are replaced). The
+        export ``description`` is taken from ``document.description``
+        when present.
+        """
+        logger.info(f"MarkdownParser - Storing doc {document.label} (no-op parse)")
 
         result: OpenContractDocExport = {
             "title": document.title or "",
-            "content": text_content,
-            "description": document.description or "",
+            "content": document.text(),
+            "description": document.description,
             "pawls_file_content": [],
             "page_count": 1,
             "doc_labels": [],

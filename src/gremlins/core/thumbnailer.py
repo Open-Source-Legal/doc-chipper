@@ -50,9 +50,7 @@ class BaseThumbnailGenerator(PipelineComponentBase, ABC):
         Merge order: default dimensions, then component settings, then
         call-time kwargs.
         """
-        txt_content = (
-            document.text() if document.file_type in _TEXT_FILE_TYPES else None
-        )
+        txt_content = document.text() if document.file_type in _TEXT_FILE_TYPES else None
         merged_kwargs = {
             **DEFAULT_THUMBNAIL_DIMENSIONS,
             **self.get_component_settings(),
@@ -63,6 +61,4 @@ class BaseThumbnailGenerator(PipelineComponentBase, ABC):
             document.label,
             self.__class__.__name__,
         )
-        return self._generate_thumbnail_impl(
-            txt_content, bytes(document.data), **merged_kwargs
-        )
+        return self._generate_thumbnail_impl(txt_content, bytes(document.data), **merged_kwargs)

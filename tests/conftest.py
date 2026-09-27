@@ -7,5 +7,7 @@ def _isolate_env(monkeypatch):
     import os
 
     for key in list(os.environ):
-        if key.startswith(("GREMLINS_", "DOCLING_", "LLAMAPARSE_", "WARP_INGEST_", "DOCXODUS_", "GOTENBERG_")):
+        if key.startswith(
+            ("GREMLINS_", "DOCLING_", "LLAMAPARSE_", "WARP_INGEST_", "DOCXODUS_", "GOTENBERG_")
+        ):
             monkeypatch.delenv(key, raising=False)

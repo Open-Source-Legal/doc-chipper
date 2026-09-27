@@ -48,17 +48,22 @@ class BaseParser(PipelineComponentBase, ABC):
         return document.file_type in self.supported_file_types
 
     def merge_kwargs(self, direct_kwargs: dict[str, Any]) -> dict[str, Any]:
-        """Merge resolved component settings over call-time kwargs.
+        """Merge call-time kwargs over resolved component settings.
 
-        Component settings win on key collisions, EXCEPT that a falsy value
-        (``None`` or ``""``) never overrides a value supplied at call time.
-        Empty string is the "not set" placeholder convention — an unset SECRET
-        field must not clobber a key the caller passed explicitly.
+        Call-time kwargs are the most specific input and win on collisions,
+        matching BaseEnricher and BaseFileConverter. Settings whose value is
+        ``None`` or ``""`` (the "not set" placeholder, e.g. an unset SECRET)
+        are dropped so they never reach the implementation as real values.
+
+        OpenContracts let component settings win (its issue #2115: GUI-edited
+        settings had to beat a legacy seed channel). Gremlins has no such
+        channel, and with ambient env vars feeding settings, settings-win
+        would let the environment silently override an explicit call.
         """
         component_settings = self.get_component_settings()
         return {
-            **direct_kwargs,
             **{k: v for k, v in component_settings.items() if v not in (None, "")},
+            **direct_kwargs,
         }
 
     def parse_document(
@@ -80,8 +85,7 @@ class BaseParser(PipelineComponentBase, ABC):
         result = self._parse_document_impl(document, **merged_kwargs)
         if result is None:
             raise DocumentParsingError(
-                f"Parser {self.__class__.__name__} returned None for "
-                f"document {document.label}",
+                f"Parser {self.__class__.__name__} returned None for document {document.label}",
                 is_transient=True,
             )
         return result

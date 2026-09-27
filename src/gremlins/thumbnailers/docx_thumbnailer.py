@@ -4,10 +4,16 @@ from io import BytesIO
 from typing import Optional
 
 from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.thumbnailer import BaseThumbnailGenerator
+from gremlins.core.thumbnailer import (
+    DEFAULT_THUMBNAIL_DIMENSIONS,
+    BaseThumbnailGenerator,
+)
 from gremlins.utils.files import create_text_thumbnail
 
 logger = logging.getLogger(__name__)
+
+# Maximum characters of DOCX body text rendered into a fallback thumbnail.
+DOCX_TEXT_PREVIEW_MAX_CHARS = 500
 
 
 class DocxThumbnailGenerator(BaseThumbnailGenerator):
@@ -40,16 +46,16 @@ class DocxThumbnailGenerator(BaseThumbnailGenerator):
         Falls back to rendering text content as an image.
 
         Args:
-            txt_content: The content of the text extraction (may not be available
-                         yet during thumbnail generation since it runs before parsing).
-            pdf_bytes: The bytes of the DOCX file (stored in pdf_file field).
+            txt_content: Decoded text, if the caller has it (None for DOCX
+                input, since the base class only decodes text-like formats).
+            pdf_bytes: The raw bytes of the DOCX file.
             **all_kwargs: Keyword arguments including 'height' and 'width'.
 
         Returns:
             Tuple of (thumbnail_bytes, file_extension) or None.
         """
-        height = all_kwargs.get("height", 300)
-        width = all_kwargs.get("width", 300)
+        height = all_kwargs.get("height", DEFAULT_THUMBNAIL_DIMENSIONS["height"])
+        width = all_kwargs.get("width", DEFAULT_THUMBNAIL_DIMENSIONS["width"])
 
         # Approach 1: Try to extract embedded thumbnail from DOCX ZIP
         if pdf_bytes:
@@ -59,16 +65,14 @@ class DocxThumbnailGenerator(BaseThumbnailGenerator):
                 return embedded
 
         # Approach 2: Fall back to text-based thumbnail
-        # During thumbnail generation, txt_content may not be populated yet
-        # (thumbnail runs before parsing). Try to extract text from the DOCX directly.
+        # txt_content is None for DOCX input, so extract text from the DOCX
+        # archive directly.
         text_for_thumbnail = txt_content
         if not text_for_thumbnail and pdf_bytes:
             text_for_thumbnail = self._extract_text_preview(pdf_bytes)
 
         if text_for_thumbnail:
-            image = create_text_thumbnail(
-                text=text_for_thumbnail, width=width, height=height
-            )
+            image = create_text_thumbnail(text=text_for_thumbnail, width=width, height=height)
             if image:
                 image_bytes_io = BytesIO()
                 image.save(image_bytes_io, format="PNG")
@@ -108,7 +112,9 @@ class DocxThumbnailGenerator(BaseThumbnailGenerator):
         return None
 
     @staticmethod
-    def _extract_text_preview(docx_bytes: bytes, max_chars: int = 500) -> Optional[str]:
+    def _extract_text_preview(
+        docx_bytes: bytes, max_chars: int = DOCX_TEXT_PREVIEW_MAX_CHARS
+    ) -> Optional[str]:
         """
         Extract a text preview from a DOCX file for thumbnail rendering.
 
@@ -136,9 +142,7 @@ class DocxThumbnailGenerator(BaseThumbnailGenerator):
                     tree = ET.parse(doc_xml)
 
                 # Extract text from w:t elements
-                ns = {
-                    "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-                }
+                ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
                 texts = []
                 total_len = 0
 

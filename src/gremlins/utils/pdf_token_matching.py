@@ -80,9 +80,7 @@ def match_title_to_tokens(
     return None
 
 
-def union_bounds(
-    tokens: list[PawlsTokenPythonType], indices: list[int]
-) -> BoundingBoxPythonType:
+def union_bounds(tokens: list[PawlsTokenPythonType], indices: list[int]) -> BoundingBoxPythonType:
     """Union bounding box (top/bottom/left/right) of ``tokens`` at ``indices``."""
     lefts, tops, rights, bottoms = [], [], [], []
     for idx in indices:

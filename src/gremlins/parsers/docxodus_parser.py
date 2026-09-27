@@ -1,13 +1,22 @@
+"""Docxodus DOCX parser (REST client)."""
+
 import base64
 import logging
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from typing import Any, Optional, cast
 
 import requests
-from django.core.files.storage import default_storage
 from requests.exceptions import ConnectionError, RequestException, Timeout
 
-from opencontractserver.annotations.models import LABEL_TYPES
+from gremlins.constants import (
+    BYTES_PER_MEGABYTE,
+    DOCXODUS_MAX_FILE_SIZE_MB,
+    DOCXODUS_PARSER_REQUEST_TIMEOUT_SECONDS,
+    REMOTE_SERVICE_ERROR_SNIPPET_CHARS,
+    VALID_ANNOTATION_TYPES,
+)
+from gremlins.core.document import DocumentInput
 from gremlins.core.exceptions import DocumentParsingError
 from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.parser import BaseParser
@@ -53,7 +62,7 @@ class DocxodusServiceParser(BaseParser):
             },
         )
         request_timeout: int = field(
-            default=120,
+            default=DOCXODUS_PARSER_REQUEST_TIMEOUT_SECONDS,
             metadata={
                 "pipeline_setting": PipelineSetting(
                     setting_type=SettingType.OPTIONAL,
@@ -73,7 +82,7 @@ class DocxodusServiceParser(BaseParser):
             },
         )
         max_file_size_mb: int = field(
-            default=50,
+            default=DOCXODUS_MAX_FILE_SIZE_MB,
             metadata={
                 "pipeline_setting": PipelineSetting(
                     setting_type=SettingType.OPTIONAL,
@@ -84,7 +93,7 @@ class DocxodusServiceParser(BaseParser):
         )
 
     def __init__(self, **kwargs):
-        """Initialize the Docxodus REST parser with settings from PipelineSettings."""
+        """Initialize the Docxodus REST parser from its resolved settings."""
         super().__init__(**kwargs)
         s = self.settings if self.settings is not None else self.Settings()
         self.service_url = s.service_url
@@ -92,53 +101,40 @@ class DocxodusServiceParser(BaseParser):
         self.use_cloud_run_iam_auth = s.use_cloud_run_iam_auth
         self.max_file_size_mb = s.max_file_size_mb
 
-        logger.info(
-            f"DocxodusServiceParser initialized with service URL: {self.service_url}"
-        )
+        logger.info(f"DocxodusServiceParser initialized with service URL: {self.service_url}")
 
     def _parse_document_impl(
-        self, user_id: int, doc_id: int, **all_kwargs
+        self, document: DocumentInput, **all_kwargs
     ) -> Optional[OpenContractDocExport]:
         """
         Send a DOCX document to the Docxodus microservice for parsing.
 
         Args:
-            user_id: The ID of the user parsing the document.
-            doc_id: The ID of the target Document in the database.
-            **all_kwargs: Additional optional arguments.
+            document: The DOCX to parse.
+            **all_kwargs: Additional optional arguments (unused).
 
         Returns:
-            OpenContractDocExport with structural annotations and character offsets.
+            OpenContractDocExport with structural annotations and character
+            offsets, or None when the document carries no bytes.
         """
-        from opencontractserver.documents.models import Document
+        logger.info(f"DocxodusServiceParser - Parsing doc {document.label}")
 
-        logger.info(f"DocxodusServiceParser - Parsing doc {doc_id} for user {user_id}")
-
-        document = Document.objects.get(pk=doc_id)
-
-        # pdf_file is the generic storage field for all uploaded documents
-        # (PDF, DOCX, TXT, etc.) — the name is historical, not format-specific.
-        if not document.pdf_file.name:
-            logger.error(f"No DOCX file found for document {doc_id}")
+        if not document.data:
+            logger.error(f"No DOCX content for document {document.label}")
             return None
 
-        # Read DOCX bytes from storage
-        with default_storage.open(document.pdf_file.name, "rb") as f:
-            docx_bytes = f.read()
-
-        return self.parse_docx_bytes(
-            docx_bytes, title=document.title or "", doc_id=doc_id
-        )
+        return self.parse_docx_bytes(bytes(document.data), document=document)
 
     def parse_docx_bytes(
-        self, docx_bytes: bytes, *, title: str = "", doc_id: int = 0
+        self, docx_bytes: bytes, *, document: DocumentInput
     ) -> OpenContractDocExport:
-        """Parse raw DOCX bytes using the same service normalization as ingestion."""
+        """POST ``docx_bytes`` (the payload of ``document``) to Docxodus."""
+        label = document.label
         # Reject files exceeding the configured size limit
-        file_size_mb = len(docx_bytes) / (1024 * 1024)
+        file_size_mb = len(docx_bytes) / BYTES_PER_MEGABYTE
         if file_size_mb > self.max_file_size_mb:
             raise DocumentParsingError(
-                f"DOCX file for document {doc_id} is {file_size_mb:.1f} MB, "
+                f"DOCX file for document {label} is {file_size_mb:.1f} MB, "
                 f"exceeding the {self.max_file_size_mb} MB limit. "
                 f"Adjust DOCXODUS_MAX_FILE_SIZE_MB to increase the limit.",
                 is_transient=False,
@@ -148,7 +144,7 @@ class DocxodusServiceParser(BaseParser):
         docx_base64 = base64.b64encode(docx_bytes).decode("utf-8")
 
         payload: dict[str, Any] = {
-            "filename": title or f"doc_{doc_id}.docx",
+            "filename": document.title or f"doc_{document.document_id or 'upload'}.docx",
             "docx_base64": docx_base64,
         }
 
@@ -169,21 +165,21 @@ class DocxodusServiceParser(BaseParser):
             )
             response.raise_for_status()
 
-        except Timeout:
+        except Timeout as e:
             msg = (
                 f"Request to Docxodus parser service timed out after "
-                f"{self.request_timeout}s for document {doc_id}"
+                f"{self.request_timeout}s for document {label}"
             )
             logger.error(msg)
-            raise DocumentParsingError(msg, is_transient=True)
+            raise DocumentParsingError(msg, is_transient=True) from e
 
-        except ConnectionError:
+        except ConnectionError as e:
             msg = (
                 f"Failed to connect to Docxodus parser service at "
-                f"{self.service_url} for document {doc_id}"
+                f"{self.service_url} for document {label}"
             )
             logger.error(msg)
-            raise DocumentParsingError(msg, is_transient=True)
+            raise DocumentParsingError(msg, is_transient=True) from e
 
         except RequestException as e:
             is_transient = True
@@ -192,28 +188,24 @@ class DocxodusServiceParser(BaseParser):
 
             if hasattr(e, "response") and e.response is not None:
                 status_code = e.response.status_code
-                response_text = e.response.text[:500]
-                if 400 <= status_code < 500:
+                response_text = e.response.text[:REMOTE_SERVICE_ERROR_SNIPPET_CHARS]
+                if HTTPStatus.BAD_REQUEST <= status_code < HTTPStatus.INTERNAL_SERVER_ERROR:
                     is_transient = False
 
-            msg = (
-                f"Request to Docxodus parser service failed for document {doc_id}: {e}"
-            )
+            msg = f"Request to Docxodus parser service failed for document {label}: {e}"
             if status_code:
                 msg += f" (status={status_code})"
             if response_text:
                 msg += f" - Response: {response_text}"
 
             logger.error(msg)
-            raise DocumentParsingError(msg, is_transient=is_transient)
+            raise DocumentParsingError(msg, is_transient=is_transient) from e
 
         # Parse and normalize the response
         result = response.json()
         normalized = self._normalize_response(result)
 
-        logger.info(
-            f"Successfully processed DOCX document {doc_id} through Docxodus service"
-        )
+        logger.info(f"Successfully processed DOCX document {label} through Docxodus service")
         return cast(OpenContractDocExport, normalized)
 
     @staticmethod
@@ -239,9 +231,7 @@ class DocxodusServiceParser(BaseParser):
 
         # Validate required fields before normalizing
         has_content = "content" in response_data
-        has_labelled = (
-            "labelledText" in response_data or "labelled_text" in response_data
-        )
+        has_labelled = "labelledText" in response_data or "labelled_text" in response_data
         if not has_content or not has_labelled:
             missing = []
             if not has_content:
@@ -300,14 +290,12 @@ class DocxodusServiceParser(BaseParser):
         """Normalize annotation fields to match the OpenContractDocExport format.
 
         The export format uses a mix of camelCase and snake_case:
-        - annotationLabel, rawText stay camelCase (used by import_annotations)
+        - annotationLabel, rawText stay camelCase (as the export format expects)
         - annotationJson → annotation_json (snake_case in import code)
-        - annotationType → annotation_type (dropped if not a valid LABEL_TYPES value)
+        - annotationType → annotation_type (dropped if not in VALID_ANNOTATION_TYPES)
         - contentModalities → content_modalities
         - parentId → parent_id
         """
-        valid_annotation_types = {choice[0] for choice in LABEL_TYPES}
-
         ann_mappings = {
             "annotationJson": "annotation_json",
             "parentId": "parent_id",
@@ -320,9 +308,9 @@ class DocxodusServiceParser(BaseParser):
             normalized_key = ann_mappings.get(key, key)
             normalized[normalized_key] = value
 
-        # Drop invalid annotation_type so import_annotations falls back to
-        # the label_type determined by file type (e.g. SPAN_LABEL for DOCX).
-        if normalized.get("annotation_type") not in valid_annotation_types:
+        # Drop invalid annotation_type so the importer falls back to the
+        # label_type determined by file type (e.g. SPAN_LABEL for DOCX).
+        if normalized.get("annotation_type") not in VALID_ANNOTATION_TYPES:
             normalized.pop("annotation_type", None)
 
         return normalized

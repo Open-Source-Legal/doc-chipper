@@ -37,9 +37,10 @@ Example usage in a component:
 
 import dataclasses
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from enum import Enum
-from typing import Any, Callable, Optional, get_type_hints
+from typing import Any, Optional, get_type_hints
 
 logger = logging.getLogger(__name__)
 
@@ -85,9 +86,7 @@ class PipelineSetting:
 class ConfigurationError(Exception):
     """Raised when a component has invalid or missing configuration."""
 
-    def __init__(
-        self, component_path: str, missing_settings: list[str], message: str = ""
-    ):
+    def __init__(self, component_path: str, missing_settings: list[str], message: str = ""):
         self.component_path = component_path
         self.missing_settings = missing_settings
         if not message:
@@ -140,9 +139,7 @@ def get_settings_schema(component_class: type) -> dict[str, dict[str, Any]]:
     Returns empty dict if the component has no Settings dataclass.
     """
     settings_class = getattr(component_class, "Settings", None)
-    if not isinstance(settings_class, type) or not dataclasses.is_dataclass(
-        settings_class
-    ):
+    if not isinstance(settings_class, type) or not dataclasses.is_dataclass(settings_class):
         return {}
 
     schema: dict[str, dict[str, Any]] = {}
@@ -202,9 +199,7 @@ def get_all_env_vars(component_class: type) -> dict[str, str]:
         {"api_key": "MY_PARSER_API_KEY", ...}
     """
     schema = get_settings_schema(component_class)
-    return {
-        name: info["env_var"] for name, info in schema.items() if info.get("env_var")
-    }
+    return {name: info["env_var"] for name, info in schema.items() if info.get("env_var")}
 
 
 def get_required_settings(component_class: type) -> list[str]:
@@ -232,11 +227,7 @@ def get_secret_settings(component_class: type) -> list[str]:
         List of setting names that are marked as secret
     """
     schema = get_settings_schema(component_class)
-    return [
-        name
-        for name, info in schema.items()
-        if info.get("type") == SettingType.SECRET.value
-    ]
+    return [name for name, info in schema.items() if info.get("type") == SettingType.SECRET.value]
 
 
 @dataclass
@@ -345,12 +336,8 @@ def create_settings_instance(
         ValueError: If component has no Settings dataclass
     """
     settings_class = getattr(component_class, "Settings", None)
-    if not isinstance(settings_class, type) or not dataclasses.is_dataclass(
-        settings_class
-    ):
-        raise ValueError(
-            f"Component {component_class.__name__} has no Settings dataclass"
-        )
+    if not isinstance(settings_class, type) or not dataclasses.is_dataclass(settings_class):
+        raise ValueError(f"Component {component_class.__name__} has no Settings dataclass")
 
     if strict:
         result = validate_settings_detailed(component_class, settings_dict)
@@ -422,9 +409,7 @@ def _coerce_value(value: Any, python_type: str) -> Any:
             if not isinstance(value, str):
                 return str(value)
     except (ValueError, TypeError) as e:
-        logger.warning(
-            "Failed to coerce value %r to type '%s': %s", value, python_type, e
-        )
+        logger.warning("Failed to coerce value %r to type '%s': %s", value, python_type, e)
 
     return value
 

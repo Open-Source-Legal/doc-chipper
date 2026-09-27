@@ -72,12 +72,12 @@ class FileTypeEnum(str, Enum):
         """Return the canonical MIME type string for this file type."""
         try:
             return FILE_TYPE_TO_MIME[self.value]
-        except KeyError:
+        except KeyError as e:
             raise KeyError(
                 f"No MIME mapping for FileTypeEnum member {self.value!r}. "
                 f"Add an entry to MIME_TO_FILE_TYPE in "
                 f"gremlins/core/file_types.py."
-            )
+            ) from e
 
     @property
     def label(self) -> str:

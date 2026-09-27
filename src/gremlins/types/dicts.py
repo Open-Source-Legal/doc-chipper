@@ -1,6 +1,6 @@
-from typing import Any, Literal, Optional, Union
+from typing import Any, Literal, NotRequired, Optional, Union
 
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import TypedDict
 
 from gremlins.types.enums import LabelType
 
@@ -105,9 +105,7 @@ class PawlsTokenPythonType(TypedDict):
     # Image-specific fields (only present when is_image=True)
     is_image: NotRequired[bool]  # True for image tokens
     image_path: NotRequired[str]  # Storage path to image file
-    base64_data: NotRequired[
-        str
-    ]  # Base64-encoded image data (fallback if storage fails)
+    base64_data: NotRequired[str]  # Base64-encoded image data (fallback if storage fails)
     format: NotRequired[str]  # Image format: "jpeg" or "png"
     content_hash: NotRequired[str]  # SHA-256 hash for deduplication
     original_width: NotRequired[int]  # Original image width in pixels
@@ -237,9 +235,7 @@ class OpenContractsAnnotationPythonType(TypedDict):
     parent_id: Optional[Union[str, int]]
     annotation_type: Optional[str]
     structural: bool
-    content_modalities: NotRequired[
-        list[str]
-    ]  # ["TEXT"], ["IMAGE"], or ["TEXT", "IMAGE"]
+    content_modalities: NotRequired[list[str]]  # ["TEXT"], ["IMAGE"], or ["TEXT", "IMAGE"]
     long_description: NotRequired[Optional[str]]
     # Target URL for OC_URL clickable hyperlink annotations. Persisted on
     # round-trip so a corpus full of link annotations doesn't silently lose
@@ -742,9 +738,7 @@ class OpenContractsExportDataJsonV2Type(TypedDict):
     # ===== NEW V2 FIELDS =====
 
     # Structural annotations (shared across document copies)
-    structural_annotation_sets: dict[
-        str, StructuralAnnotationSetExport
-    ]  # Keyed by content_hash
+    structural_annotation_sets: dict[str, StructuralAnnotationSetExport]  # Keyed by content_hash
 
     # Corpus folder hierarchy
     folders: list[CorpusFolderExport]

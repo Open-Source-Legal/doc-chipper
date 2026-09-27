@@ -96,10 +96,10 @@ class ContentModality(str, enum.Enum):
         """
         try:
             return cls(value.upper())
-        except ValueError:
+        except ValueError as e:
             raise ValueError(
                 f"Unknown modality: {value}. Valid values: {[m.value for m in cls]}"
-            )
+            ) from e
 
     @classmethod
     def from_strings(cls, values: list[str]) -> set["ContentModality"]:

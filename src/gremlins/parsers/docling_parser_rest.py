@@ -8,15 +8,14 @@ from requests.exceptions import ConnectionError, RequestException, Timeout
 
 from gremlins.constants import (
     DEFAULT_CHUNK_OVERLAP,
-    DEFAULT_MAX_CHORD_TASKS,
+    DEFAULT_IMAGE_EXTRACTION_DPI,
     DEFAULT_MAX_CONCURRENT_CHUNKS,
     DEFAULT_MAX_PAGES_PER_CHUNK,
     DEFAULT_MIN_PAGES_FOR_CHUNKING,
-)
-from gremlins.constants import (
     DOCLING_PARSER_REQUEST_TIMEOUT_SECONDS,
 )
 from gremlins.core.chunked_parser import BaseChunkedParser
+from gremlins.core.document import DocumentInput
 from gremlins.core.exceptions import DocumentParsingError
 from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.settings_schema import (
@@ -69,8 +68,11 @@ class DoclingParser(BaseChunkedParser):
 
     For large documents (above ``min_pages_for_chunking`` pages), the PDF is
     automatically split into page-range chunks that are parsed independently
-    and reassembled.  Image extraction runs once on the full PDF after
-    reassembly via :meth:`_post_reassemble_hook`.
+    and reassembled (concurrently, in a thread pool, up to
+    ``max_concurrent_chunks`` at a time).  Image extraction runs once on the
+    full PDF after reassembly via :meth:`_post_reassemble_hook`; with no
+    :class:`~gremlins.utils.image_store.ImageStore` registered, extracted
+    images are embedded inline as base64 in their PAWLs tokens.
     """
 
     title = "Docling Parser (REST)"
@@ -144,7 +146,7 @@ class DoclingParser(BaseChunkedParser):
             },
         )
         image_dpi: int = field(
-            default=150,
+            default=DEFAULT_IMAGE_EXTRACTION_DPI,
             metadata={
                 "pipeline_setting": PipelineSetting(
                     setting_type=SettingType.OPTIONAL,
@@ -206,19 +208,6 @@ class DoclingParser(BaseChunkedParser):
                 )
             },
         )
-        max_chord_tasks: int = field(
-            default=DEFAULT_MAX_CHORD_TASKS,
-            metadata={
-                "pipeline_setting": PipelineSetting(
-                    setting_type=SettingType.OPTIONAL,
-                    description=(
-                        "Maximum chunk tasks fanned out across the Celery broker "
-                        "as a chord before falling back to in-process parsing"
-                    ),
-                    env_var="DOCLING_MAX_CHORD_TASKS",
-                )
-            },
-        )
         chunk_overlap: int = field(
             default=DEFAULT_CHUNK_OVERLAP,
             metadata={
@@ -267,11 +256,13 @@ class DoclingParser(BaseChunkedParser):
         )
 
     def __init__(self, **kwargs):
-        """Initialize the Docling REST parser with settings from PipelineSettings."""
-        super().__init__(**kwargs)  # Loads settings via PipelineComponentBase
+        """Initialize the Docling REST parser from its resolved settings.
 
-        # Access settings via the settings property (populated from PipelineSettings DB)
-        # Use dataclass defaults if settings not yet loaded from database
+        Settings resolve from ``component_settings=`` > the ``env_var`` named
+        on each field > the dataclass default (see PipelineComponentBase).
+        """
+        super().__init__(**kwargs)
+
         s = self.settings if self.settings is not None else self.Settings()
 
         self.service_url = s.service_url
@@ -288,7 +279,6 @@ class DoclingParser(BaseChunkedParser):
         self.max_pages_per_chunk = s.max_pages_per_chunk
         self.min_pages_for_chunking = s.min_pages_for_chunking
         self.max_concurrent_chunks = s.max_concurrent_chunks
-        self.max_chord_tasks = s.max_chord_tasks
         self.chunk_overlap = s.chunk_overlap
 
         self.force_ocr = s.force_ocr
@@ -301,60 +291,12 @@ class DoclingParser(BaseChunkedParser):
             f"chunking: {self.min_pages_for_chunking}+ pages -> "
             f"{self.max_pages_per_chunk} pages/chunk "
             f"(overlap {self.chunk_overlap}), "
-            f"max_concurrent: {self.max_concurrent_chunks}, "
-            f"max_chord_tasks: {self.max_chord_tasks}"
+            f"max_concurrent: {self.max_concurrent_chunks}"
         )
-
-    @staticmethod
-    def _maybe_add_cloud_run_auth(
-        url: str, headers: dict[str, str], force: bool = False
-    ) -> dict[str, str]:
-        """
-        Attach an Authorization bearer with a Google Cloud Run identity token when applicable.
-
-        Args:
-            url: The service URL we are calling (used to derive target audience).
-            headers: Existing headers to be augmented.
-            force: If True, force adding IAM auth regardless of the domain.
-
-        Returns:
-            A possibly augmented headers dict. If token acquisition fails, returns original headers.
-        """
-        try:
-            from urllib.parse import urlparse
-
-            parsed = urlparse(url)
-            is_cloud_run = parsed.scheme == "https" and parsed.netloc.endswith(
-                ".run.app"
-            )
-            if not (is_cloud_run or force):
-                return headers
-
-            audience = f"{parsed.scheme}://{parsed.netloc}"
-
-            # Lazy import to avoid hard dependency in non-GCP environments
-            import google.auth.transport.requests
-            import google.oauth2.id_token
-
-            request = google.auth.transport.requests.Request()
-            id_token = google.oauth2.id_token.fetch_id_token(request, audience)
-            if id_token:
-                headers["Authorization"] = f"Bearer {id_token}"
-                logger.debug(
-                    "Attached Google Cloud Run IAM id_token to Docling request headers."
-                )
-            else:
-                logger.warning(
-                    "Failed to obtain Google Cloud Run IAM id_token for Docling."
-                )
-        except Exception as e:
-            logger.warning(f"Docling Cloud Run IAM auth header not added: {e}")
-        return headers
 
     def _parse_single_chunk_impl(
         self,
-        user_id: int,
-        doc_id: int,
+        document: DocumentInput,
         chunk_pdf_bytes: bytes,
         chunk_index: int,
         total_chunks: int,
@@ -373,8 +315,7 @@ class DoclingParser(BaseChunkedParser):
         indices are globally consistent.
 
         Args:
-            user_id: The ID of the user parsing the document.
-            doc_id: The ID of the target Document in the database.
+            document: The originating document (label and filename source).
             chunk_pdf_bytes: Raw PDF bytes for this chunk.
             chunk_index: 0-based index of this chunk.
             total_chunks: Total number of chunks.
@@ -384,12 +325,10 @@ class DoclingParser(BaseChunkedParser):
         Returns:
             ``OpenContractDocExport`` with page indices local to the chunk.
         """
-        chunk_label = (
-            f"chunk {chunk_index + 1}/{total_chunks}" if total_chunks > 1 else "full"
-        )
+        chunk_label = f"chunk {chunk_index + 1}/{total_chunks}" if total_chunks > 1 else "full"
         logger.info(
-            f"DoclingParser - Parsing doc {doc_id} ({chunk_label}) "
-            f"for user {user_id} with effective kwargs: {all_kwargs}"
+            f"DoclingParser - Parsing doc {document.label} ({chunk_label}) "
+            f"with effective kwargs: {all_kwargs}"
         )
 
         # Get settings from all_kwargs (which includes component_settings and
@@ -413,7 +352,7 @@ class DoclingParser(BaseChunkedParser):
             pdf_base64 = base64.b64encode(chunk_pdf_bytes).decode("utf-8")
 
             # Use a descriptive filename for chunk logging on the microservice side
-            filename = f"doc_{doc_id}_chunk{chunk_index}.pdf"
+            filename = f"doc_{document.document_id or document.stem}_chunk{chunk_index}.pdf"
 
             # Prepare the request payload
             payload = {
@@ -426,8 +365,7 @@ class DoclingParser(BaseChunkedParser):
 
             # Send request to the microservice
             logger.info(
-                f"Sending PDF ({chunk_label}) to Docling parser service: "
-                f"{self.service_url}"
+                f"Sending PDF ({chunk_label}) to Docling parser service: {self.service_url}"
             )
             try:
                 headers: dict[str, str | bytes] = {"Content-Type": "application/json"}
@@ -444,21 +382,21 @@ class DoclingParser(BaseChunkedParser):
                     timeout=self.request_timeout,
                 )
                 response.raise_for_status()  # Raise exception for 4XX/5XX responses
-            except Timeout:
+            except Timeout as e:
                 msg = (
                     f"Request to Docling parser service timed out after "
-                    f"{self.request_timeout} seconds for document {doc_id} "
+                    f"{self.request_timeout} seconds for document {document.label} "
                     f"({chunk_label})"
                 )
                 logger.error(msg)
-                raise DocumentParsingError(msg, is_transient=True)
-            except ConnectionError:
+                raise DocumentParsingError(msg, is_transient=True) from e
+            except ConnectionError as e:
                 msg = (
                     f"Failed to connect to Docling parser service at "
-                    f"{self.service_url} for document {doc_id} ({chunk_label})"
+                    f"{self.service_url} for document {document.label} ({chunk_label})"
                 )
                 logger.error(msg)
-                raise DocumentParsingError(msg, is_transient=True)
+                raise DocumentParsingError(msg, is_transient=True) from e
             except RequestException as e:
                 # Determine if transient based on HTTP status code
                 is_transient = True
@@ -482,12 +420,12 @@ class DoclingParser(BaseChunkedParser):
                         is_transient = False
                         logger.warning(
                             f"Docling reported a permanent content-conversion "
-                            f"failure for document {doc_id} ({chunk_label}); "
+                            f"failure for document {document.label} ({chunk_label}); "
                             "treating as non-transient (no retry)."
                         )
 
                 msg = (
-                    f"Request to Docling parser service failed for document {doc_id} "
+                    f"Request to Docling parser service failed for document {document.label} "
                     f"({chunk_label}): {e}"
                 )
                 if status_code:
@@ -496,7 +434,7 @@ class DoclingParser(BaseChunkedParser):
                     msg += f" - Response: {response_text}"
 
                 logger.error(msg)
-                raise DocumentParsingError(msg, is_transient=is_transient)
+                raise DocumentParsingError(msg, is_transient=is_transient) from e
 
             # Parse the response
             result = response.json()
@@ -505,7 +443,7 @@ class DoclingParser(BaseChunkedParser):
             normalized_result = self._normalize_response(result)
 
             logger.info(
-                f"Successfully processed document {doc_id} ({chunk_label}) "
+                f"Successfully processed document {document.label} ({chunk_label}) "
                 "through Docling parser service"
             )
             return cast(OpenContractDocExport, normalized_result)
@@ -518,17 +456,16 @@ class DoclingParser(BaseChunkedParser):
 
             stacktrace = traceback.format_exc()
             msg = (
-                f"Docling REST parser failed unexpectedly for document {doc_id} "
+                f"Docling REST parser failed unexpectedly for document {document.label} "
                 f"({chunk_label}): {e}"
             )
             logger.error(f"{msg}\n{stacktrace}")
             # Unexpected errors default to transient (might be temporary issue)
-            raise DocumentParsingError(msg, is_transient=True)
+            raise DocumentParsingError(msg, is_transient=True) from e
 
     def _post_reassemble_hook(
         self,
-        user_id: int,
-        doc_id: int,
+        document: DocumentInput,
         reassembled: OpenContractDocExport,
         pdf_bytes: bytes,
         **all_kwargs,
@@ -541,7 +478,9 @@ class DoclingParser(BaseChunkedParser):
         """
         extract_images_flag = all_kwargs.get("extract_images", self.extract_images)
         if extract_images_flag:
-            image_storage_path = f"documents/{doc_id}/images"
+            # Only consulted when an ImageStore is registered; otherwise
+            # extracted images are inlined as base64.
+            image_storage_path = f"documents/{document.document_id or document.stem}/images"
             reassembled = cast(
                 OpenContractDocExport,
                 self._add_images_to_result(
@@ -601,8 +540,9 @@ class DoclingParser(BaseChunkedParser):
             result: The normalized response from the Docling microservice.
             pdf_bytes: The raw PDF bytes for image extraction.
             storage_path: Base path for storing images (e.g., "documents/123/images").
-                         If provided, images are saved to storage and referenced by path.
-                         If None, images are embedded as base64 (not recommended).
+                         Used only when an ImageStore is registered; images are
+                         then saved and referenced by path. Otherwise (or if
+                         None) they are embedded inline as base64.
 
         Returns:
             The result dict with image tokens added to pawls_file_content tokens[].
@@ -621,9 +561,7 @@ class DoclingParser(BaseChunkedParser):
             )
 
             total_images = sum(len(imgs) for imgs in images_by_page.values())
-            logger.info(
-                f"Extracted {total_images} image tokens from {len(images_by_page)} pages"
-            )
+            logger.info(f"Extracted {total_images} image tokens from {len(images_by_page)} pages")
 
             # Add images as tokens to PAWLs pages (unified token model)
             pawls_pages = result.get("pawls_file_content", [])
@@ -668,13 +606,9 @@ class DoclingParser(BaseChunkedParser):
                         if img_token.get("content_hash") is not None:
                             unified_token["content_hash"] = img_token["content_hash"]
                         if img_token.get("original_width") is not None:
-                            unified_token["original_width"] = img_token[
-                                "original_width"
-                            ]
+                            unified_token["original_width"] = img_token["original_width"]
                         if img_token.get("original_height") is not None:
-                            unified_token["original_height"] = img_token[
-                                "original_height"
-                            ]
+                            unified_token["original_height"] = img_token["original_height"]
                         if img_token.get("image_type") is not None:
                             unified_token["image_type"] = img_token["image_type"]
 
@@ -710,9 +644,7 @@ class DoclingParser(BaseChunkedParser):
             annotations_with_images = sum(
                 1
                 for a in annotations
-                if a.get("annotation_json", {})
-                .get(str(a.get("page", 0)), {})
-                .get("tokensJsons")
+                if a.get("annotation_json", {}).get(str(a.get("page", 0)), {}).get("tokensJsons")
             )
             logger.info(
                 f"Added image tokens to result: {total_images} total image tokens, "
@@ -759,9 +691,7 @@ class DoclingParser(BaseChunkedParser):
 
         # Find image tokens in the tokens array that overlap with this annotation
         token_offset = image_token_offsets.get(page_idx, 0)
-        image_token_refs = self._find_images_in_bounds(
-            bounds, page_idx, pawls_pages, token_offset
-        )
+        image_token_refs = self._find_images_in_bounds(bounds, page_idx, pawls_pages, token_offset)
 
         # If no embedded image found, crop the region and add as new token
         if not image_token_refs:
@@ -816,9 +746,7 @@ class DoclingParser(BaseChunkedParser):
 
                 new_token_idx = len(pawls_pages[page_idx]["tokens"])
                 pawls_pages[page_idx]["tokens"].append(unified_token)
-                image_token_refs = [
-                    {"pageIndex": page_idx, "tokenIndex": new_token_idx}
-                ]
+                image_token_refs = [{"pageIndex": page_idx, "tokenIndex": new_token_idx}]
                 logger.debug(
                     f"Cropped image token for annotation on page {page_idx} "
                     f"at token index {new_token_idx}"

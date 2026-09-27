@@ -1,5 +1,5 @@
 """
-LlamaParse Parser for OpenContracts.
+LlamaParse Parser for Gremlins.
 
 This parser uses the LlamaParse API (from LlamaIndex) to parse PDF documents
 and extract structural annotations with bounding boxes.
@@ -16,11 +16,10 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Optional, Union, cast
 
 import numpy as np
-from django.core.files.storage import default_storage
 from shapely.strtree import STRtree
 
-from opencontractserver.annotations.models import TOKEN_LABEL
-from opencontractserver.documents.models import Document
+from gremlins.constants import TOKEN_LABEL
+from gremlins.core.document import DocumentInput
 from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.parser import BaseParser
 from gremlins.core.settings_schema import (
@@ -55,14 +54,12 @@ class LlamaParseParser(BaseParser):
     returning bounding boxes for various document elements (titles, text,
     tables, figures, lists).
 
-    Settings are loaded from PipelineSettings database. Use the management
-    command `migrate_pipeline_settings` to seed initial values from environment.
+    Settings resolve from explicit ``component_settings``, then the
+    ``LLAMAPARSE_*`` environment variables, then the dataclass defaults.
     """
 
     title = "LlamaParse Parser"
-    description = (
-        "Parses PDF documents using the LlamaParse API with layout extraction."
-    )
+    description = "Parses PDF documents using the LlamaParse API with layout extraction."
     author = "OpenContracts Team"
     dependencies = ["llama-parse"]
     supported_file_types = [FileTypeEnum.PDF]
@@ -214,12 +211,15 @@ class LlamaParseParser(BaseParser):
             },
         )
 
-    def __init__(self):
-        """Initialize the LlamaParse parser with settings from PipelineSettings."""
-        super().__init__()  # Loads settings via PipelineComponentBase
+    def __init__(self, **kwargs: Any):
+        """Initialize the LlamaParse parser from its resolved settings.
 
-        # Access settings via the settings property (populated from PipelineSettings DB)
-        # Use dataclass defaults if settings not yet loaded from database
+        Keyword arguments (``component_settings``, ``environ``) are forwarded
+        to :class:`PipelineComponentBase`.
+        """
+        super().__init__(**kwargs)
+
+        # Fall back to dataclass defaults if settings could not be resolved
         s = self.settings if self.settings is not None else self.Settings()
 
         self.api_key = s.api_key
@@ -241,14 +241,13 @@ class LlamaParseParser(BaseParser):
         )
 
     def _parse_document_impl(
-        self, user_id: int, doc_id: int, **all_kwargs
+        self, document: DocumentInput, **all_kwargs: Any
     ) -> Optional[OpenContractDocExport]:
         """
         Parse a document using the LlamaParse API.
 
         Args:
-            user_id: ID of the user requesting the parse.
-            doc_id: ID of the document to parse.
+            document: The document (PDF or DOCX bytes) to parse.
             **all_kwargs: Additional configuration options that can override defaults:
                 - api_key: Override the API key
                 - result_type: Output type ("json", "markdown", "text")
@@ -263,7 +262,7 @@ class LlamaParseParser(BaseParser):
         from gremlins.utils.logging import redact_sensitive_kwargs
 
         logger.info(
-            f"LlamaParseParser - Parsing doc {doc_id} for user {user_id} "
+            f"LlamaParseParser - Parsing doc {document.label} "
             f"with effective kwargs: {redact_sensitive_kwargs(all_kwargs)}"
         )
 
@@ -282,19 +281,10 @@ class LlamaParseParser(BaseParser):
             )
             return None
 
-        # Get the document
-        try:
-            document = Document.objects.get(pk=doc_id)
-        except Document.DoesNotExist:
-            logger.error(f"Document {doc_id} not found")
+        if not document.data:
+            logger.error(f"No file content provided for document {document.label}")
             return None
-
-        # Determine which file to use
-        if document.pdf_file and document.pdf_file.name:
-            doc_path = document.pdf_file.name
-        else:
-            logger.error(f"No PDF file found for document {doc_id}")
-            return None
+        doc_bytes = bytes(document.data)
 
         try:
             # Import llama-parse here to avoid import errors if not installed
@@ -309,26 +299,23 @@ class LlamaParseParser(BaseParser):
                 language=language,
             )
 
-            # Read the file from storage and write to a temp file
-            # (LlamaParse needs a file path)
-            with default_storage.open(doc_path, "rb") as doc_file:
-                doc_bytes = doc_file.read()
-
-            # Determine file extension from document type.
+            # LlamaParse needs a file path, so the bytes go to a temp file.
             # NOTE: This is NOT a path traversal risk. The suffix is whitelisted
-            # to "pdf" or "docx" only; any other value (including path separators)
-            # falls through to ".pdf". NamedTemporaryFile appends the suffix to a
-            # random filename in $TMPDIR, so it cannot escape the temp directory.
-            file_type = document.file_type.lower() if document.file_type else "pdf"
-            suffix = f".{file_type}" if file_type in ("pdf", "docx") else ".pdf"
+            # to "pdf" or "docx" only; any other type falls through to ".pdf".
+            # NamedTemporaryFile appends the suffix to a random filename in
+            # $TMPDIR, so it cannot escape the temp directory.
+            file_type = document.file_type
+            suffix = (
+                f".{file_type.value}"
+                if file_type in (FileTypeEnum.PDF, FileTypeEnum.DOCX)
+                else ".pdf"
+            )
 
             # Create a temporary file - use a nested try-finally to ensure cleanup
             # on all exit paths (success, error, or early return)
             temp_file_path = None
             try:
-                with tempfile.NamedTemporaryFile(
-                    suffix=suffix, delete=False
-                ) as temp_file:
+                with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp_file:
                     temp_file.write(doc_bytes)
                     temp_file_path = temp_file.name
 
@@ -347,9 +334,7 @@ class LlamaParseParser(BaseParser):
 
                     # Convert to OpenContracts format
                     # Pass doc_bytes for token and image extraction
-                    extract_images_flag = all_kwargs.get(
-                        "extract_images", self.extract_images
-                    )
+                    extract_images_flag = all_kwargs.get("extract_images", self.extract_images)
                     return self._convert_json_to_opencontracts(
                         document,
                         json_results,
@@ -374,10 +359,7 @@ class LlamaParseParser(BaseParser):
                     os.unlink(temp_file_path)
 
         except ImportError:
-            logger.error(
-                "llama-parse library not installed. "
-                "Install with: pip install llama-parse"
-            )
+            logger.error("llama-parse library not installed. Install with: pip install llama-parse")
             return None
         except Exception as e:
             import traceback
@@ -388,7 +370,7 @@ class LlamaParseParser(BaseParser):
 
     def _convert_json_to_opencontracts(
         self,
-        document: Document,
+        document: DocumentInput,
         json_results: list[dict[str, Any]],
         extract_layout: bool = True,
         pdf_bytes: Optional[bytes] = None,
@@ -398,7 +380,7 @@ class LlamaParseParser(BaseParser):
         Convert LlamaParse JSON results to OpenContracts format.
 
         Args:
-            document: The Document model instance.
+            document: The document being parsed.
             json_results: List of JSON results from LlamaParse.
             extract_layout: Whether layout data with bounding boxes is included.
             pdf_bytes: Raw PDF bytes for token extraction. If provided, tokens
@@ -439,14 +421,10 @@ class LlamaParseParser(BaseParser):
             # Validate dimensions - must be positive numbers
             if page_width is None or page_width <= 0:
                 page_width = DEFAULT_WIDTH
-                logger.warning(
-                    f"Page {page_idx} has invalid width, using default: {page_width}"
-                )
+                logger.warning(f"Page {page_idx} has invalid width, using default: {page_width}")
             if page_height is None or page_height <= 0:
                 page_height = DEFAULT_HEIGHT
-                logger.warning(
-                    f"Page {page_idx} has invalid height, using default: {page_height}"
-                )
+                logger.warning(f"Page {page_idx} has invalid height, using default: {page_height}")
 
             page_dimensions[page_idx] = (float(page_width), float(page_height))
 
@@ -486,9 +464,7 @@ class LlamaParseParser(BaseParser):
         # If token extraction failed or wasn't attempted, create empty PAWLS pages
         if not pawls_pages:
             for page_idx in range(len(pages)):
-                width, height = page_dimensions.get(
-                    page_idx, (DEFAULT_WIDTH, DEFAULT_HEIGHT)
-                )
+                width, height = page_dimensions.get(page_idx, (DEFAULT_WIDTH, DEFAULT_HEIGHT))
                 pawls_page: PawlsPagePythonType = {
                     "page": {
                         "width": width,
@@ -504,8 +480,9 @@ class LlamaParseParser(BaseParser):
         images_by_page: dict[int, list[PawlsTokenPythonType]] = {}
         # image_token_offsets tracks where image tokens start in each page's tokens array
         image_token_offsets: dict[int, int] = {}
-        # Construct storage path for images based on document ID
-        image_storage_path = f"documents/{document.pk}/images"
+        # Storage path for images when an ImageStore is registered; without one
+        # images are inlined as base64 in their PAWLs tokens.
+        image_storage_path = f"documents/{document.document_id or document.stem}/images"
         if pdf_bytes and extract_images:
             try:
                 logger.info("Extracting images from PDF for LLM consumption...")
@@ -518,9 +495,7 @@ class LlamaParseParser(BaseParser):
                     storage_path=image_storage_path,
                 )
                 total_images = sum(len(imgs) for imgs in raw_images_by_page.values())
-                logger.info(
-                    f"Extracted {total_images} images from {len(raw_images_by_page)} pages"
-                )
+                logger.info(f"Extracted {total_images} images from {len(raw_images_by_page)} pages")
 
                 # Add images as unified tokens to PAWLS pages
                 for page_idx, page_images in raw_images_by_page.items():
@@ -548,13 +523,9 @@ class LlamaParseParser(BaseParser):
                             if img_data.get("content_hash") is not None:
                                 unified_token["content_hash"] = img_data["content_hash"]
                             if img_data.get("original_width") is not None:
-                                unified_token["original_width"] = img_data[
-                                    "original_width"
-                                ]
+                                unified_token["original_width"] = img_data["original_width"]
                             if img_data.get("original_height") is not None:
-                                unified_token["original_height"] = img_data[
-                                    "original_height"
-                                ]
+                                unified_token["original_height"] = img_data["original_height"]
                             if img_data.get("image_type") is not None:
                                 unified_token["image_type"] = img_data["image_type"]
                             pawls_pages[page_idx]["tokens"].append(unified_token)
@@ -590,13 +561,8 @@ class LlamaParseParser(BaseParser):
                     img_height = float(img_data.get("height", 0))
 
                     # Skip tiny images
-                    if (
-                        img_width < self.min_image_width
-                        or img_height < self.min_image_height
-                    ):
-                        logger.debug(
-                            f"Skipping small LlamaParse image: {img_width}x{img_height}"
-                        )
+                    if img_width < self.min_image_width or img_height < self.min_image_height:
+                        logger.debug(f"Skipping small LlamaParse image: {img_width}x{img_height}")
                         continue
 
                     # Create bounds from LlamaParse bbox
@@ -636,9 +602,7 @@ class LlamaParseParser(BaseParser):
                             bounds,
                             page_width,
                             page_height,
-                            image_format=cast(
-                                Literal["jpeg", "png"], self.image_format
-                            ),
+                            image_format=cast(Literal["jpeg", "png"], self.image_format),
                             jpeg_quality=self.image_quality,
                             dpi=self.image_dpi,
                             storage_path=image_storage_path,
@@ -647,9 +611,7 @@ class LlamaParseParser(BaseParser):
                         if cropped_image:
                             # Add cropped image as unified token
                             if page_idx < len(pawls_pages):
-                                new_token_idx = len(
-                                    pawls_pages[page_idx].get("tokens", [])
-                                )
+                                new_token_idx = len(pawls_pages[page_idx].get("tokens", []))
                                 unified_token = self._build_image_token(cropped_image)
                                 pawls_pages[page_idx]["tokens"].append(unified_token)
                                 image_token_refs = [
@@ -683,15 +645,11 @@ class LlamaParseParser(BaseParser):
                         )
                         annotations.append(annotation)
                         annotation_id_counter += 1
-                        logger.debug(
-                            f"Created annotation for LlamaParse image on page {page_idx}"
-                        )
+                        logger.debug(f"Created annotation for LlamaParse image on page {page_idx}")
 
         # Second pass: process items and create annotations with token references
         for page_idx, page in enumerate(pages):
-            page_width, page_height = page_dimensions.get(
-                page_idx, (DEFAULT_WIDTH, DEFAULT_HEIGHT)
-            )
+            page_width, page_height = page_dimensions.get(page_idx, (DEFAULT_WIDTH, DEFAULT_HEIGHT))
 
             # Extract layout elements if available
             layout_elements = page.get("layout", []) if extract_layout else []
@@ -755,21 +713,15 @@ class LlamaParseParser(BaseParser):
                     if not image_token_refs:
                         # Get the current token count for the new image token index
                         current_token_count = 0
-                        if page_idx < len(pawls_pages) and isinstance(
-                            pawls_pages[page_idx], dict
-                        ):
-                            current_token_count = len(
-                                pawls_pages[page_idx].get("tokens", [])
-                            )
+                        if page_idx < len(pawls_pages) and isinstance(pawls_pages[page_idx], dict):
+                            current_token_count = len(pawls_pages[page_idx].get("tokens", []))
                         cropped_image = crop_image_from_pdf(
                             pdf_bytes,
                             page_idx,
                             bounds,
                             page_width,
                             page_height,
-                            image_format=cast(
-                                Literal["jpeg", "png"], self.image_format
-                            ),
+                            image_format=cast(Literal["jpeg", "png"], self.image_format),
                             jpeg_quality=self.image_quality,
                             dpi=self.image_dpi,
                             storage_path=image_storage_path,
@@ -780,17 +732,14 @@ class LlamaParseParser(BaseParser):
                             if page_idx < len(pawls_pages) and isinstance(
                                 pawls_pages[page_idx], dict
                             ):
-                                new_token_idx = len(
-                                    pawls_pages[page_idx].get("tokens", [])
-                                )
+                                new_token_idx = len(pawls_pages[page_idx].get("tokens", []))
                                 unified_token = self._build_image_token(cropped_image)
                                 pawls_pages[page_idx]["tokens"].append(unified_token)
                                 image_token_refs = [
                                     {"pageIndex": page_idx, "tokenIndex": new_token_idx}
                                 ]
                                 logger.debug(
-                                    f"Cropped image for {item_type} annotation "
-                                    f"on page {page_idx}"
+                                    f"Cropped image for {item_type} annotation on page {page_idx}"
                                 )
 
                 # Create annotation with combined token refs (text + image)
@@ -814,9 +763,7 @@ class LlamaParseParser(BaseParser):
             if not items and layout_elements:
                 for element in layout_elements:
                     element_type = element.get("label", "text").lower()
-                    bbox = element.get(
-                        "bBox", element.get("bbox", element.get("bounding_box", {}))
-                    )
+                    bbox = element.get("bBox", element.get("bbox", element.get("bounding_box", {})))
                     element_text = element.get("text", "")
                     is_image_type = element_type in [
                         "figure",
@@ -862,18 +809,14 @@ class LlamaParseParser(BaseParser):
                             if page_idx < len(pawls_pages) and isinstance(
                                 pawls_pages[page_idx], dict
                             ):
-                                current_token_count = len(
-                                    pawls_pages[page_idx].get("tokens", [])
-                                )
+                                current_token_count = len(pawls_pages[page_idx].get("tokens", []))
                             cropped_image = crop_image_from_pdf(
                                 pdf_bytes,
                                 page_idx,
                                 bounds,
                                 page_width,
                                 page_height,
-                                image_format=cast(
-                                    Literal["jpeg", "png"], self.image_format
-                                ),
+                                image_format=cast(Literal["jpeg", "png"], self.image_format),
                                 jpeg_quality=self.image_quality,
                                 dpi=self.image_dpi,
                                 storage_path=image_storage_path,
@@ -884,15 +827,9 @@ class LlamaParseParser(BaseParser):
                                 if page_idx < len(pawls_pages) and isinstance(
                                     pawls_pages[page_idx], dict
                                 ):
-                                    new_token_idx = len(
-                                        pawls_pages[page_idx].get("tokens", [])
-                                    )
-                                    unified_token = self._build_image_token(
-                                        cropped_image
-                                    )
-                                    pawls_pages[page_idx]["tokens"].append(
-                                        unified_token
-                                    )
+                                    new_token_idx = len(pawls_pages[page_idx].get("tokens", []))
+                                    unified_token = self._build_image_token(cropped_image)
+                                    pawls_pages[page_idx]["tokens"].append(unified_token)
                                     image_token_refs = [
                                         {
                                             "pageIndex": page_idx,
@@ -923,7 +860,7 @@ class LlamaParseParser(BaseParser):
         export: OpenContractDocExport = {
             "title": document.title or "",
             "content": full_text,
-            "description": document.description or "",
+            "description": document.description,
             "pawls_file_content": pawls_pages,
             "page_count": len(pages),
             "doc_labels": [],
@@ -934,8 +871,7 @@ class LlamaParseParser(BaseParser):
         # Log summary - count text tokens and image tokens separately
         total_tokens = sum(len(p.get("tokens", [])) for p in pawls_pages)
         total_image_tokens = sum(
-            sum(bool(t.get("is_image")) for t in p.get("tokens", []))
-            for p in pawls_pages
+            sum(bool(t.get("is_image")) for t in p.get("tokens", [])) for p in pawls_pages
         )
         total_text_tokens = total_tokens - total_image_tokens
         annotations_with_tokens = sum(
@@ -949,8 +885,7 @@ class LlamaParseParser(BaseParser):
         annotations_with_images = sum(
             1
             for a in annotations
-            if a.get("content_modalities")
-            and "IMAGE" in a.get("content_modalities", [])
+            if a.get("content_modalities") and "IMAGE" in a.get("content_modalities", [])
         )
         logger.info(
             f"Converted LlamaParse output: {len(pages)} pages, "
@@ -964,7 +899,7 @@ class LlamaParseParser(BaseParser):
 
     def _convert_text_to_opencontracts(
         self,
-        document: Document,
+        document: DocumentInput,
         llama_documents: list[Any],
     ) -> OpenContractDocExport:
         """
@@ -973,7 +908,7 @@ class LlamaParseParser(BaseParser):
         This is used when layout extraction is not enabled.
 
         Args:
-            document: The Document model instance.
+            document: The document being parsed.
             llama_documents: List of LlamaIndex Document objects.
 
         Returns:
@@ -986,7 +921,7 @@ class LlamaParseParser(BaseParser):
         export: OpenContractDocExport = {
             "title": document.title or "",
             "content": full_text,
-            "description": document.description or "",
+            "description": document.description,
             "pawls_file_content": [],
             "page_count": len(llama_documents) or 1,
             "doc_labels": [],
@@ -1079,10 +1014,7 @@ class LlamaParseParser(BaseParser):
             # Check if values are fractions (0-1) or absolute
             # Heuristic: if both corners (x,y) and (x+w,y+h) are in [0,1], treat as fractional
             is_fractional = (
-                0 <= x <= 1.0
-                and 0 <= y <= 1.0
-                and 0 <= (x + w) <= 1.0
-                and 0 <= (y + h) <= 1.0
+                0 <= x <= 1.0 and 0 <= y <= 1.0 and 0 <= (x + w) <= 1.0 and 0 <= (y + h) <= 1.0
             )
             if is_fractional:
                 left = x * page_width
@@ -1165,8 +1097,7 @@ class LlamaParseParser(BaseParser):
         # Debug logging for first few conversions
         if start_token_idx < 5:
             logger.info(
-                f"DEBUG bbox: format={bbox_format}, fractional={is_fractional}, "
-                f"input={bbox}"
+                f"DEBUG bbox: format={bbox_format}, fractional={is_fractional}, input={bbox}"
             )
             logger.info(
                 f"DEBUG output: bounds=({left:.1f}, {top:.1f}, {right:.1f}, {bottom:.1f}), "
@@ -1262,9 +1193,7 @@ class LlamaParseParser(BaseParser):
         if has_image_tokens:
             content_modalities.append("IMAGE")
 
-        annotation_json: dict[
-            Union[int, str], OpenContractsSinglePageAnnotationType
-        ] = {
+        annotation_json: dict[Union[int, str], OpenContractsSinglePageAnnotationType] = {
             str(page_idx): page_annotation,
         }
         annotation: OpenContractsAnnotationPythonType = {

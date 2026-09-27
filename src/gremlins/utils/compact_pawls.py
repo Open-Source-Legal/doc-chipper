@@ -248,9 +248,7 @@ def expand_pawls_pages(
     if not is_compact_pawls_format(data):
         # Unrecognized format
         if isinstance(data, dict):
-            logger.warning(
-                "Unrecognized PAWLs format (dict but not v2): %s", type(data)
-            )
+            logger.warning("Unrecognized PAWLs format (dict but not v2): %s", type(data))
         return []
 
     compact_pages = data.get("p", [])

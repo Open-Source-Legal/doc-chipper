@@ -38,9 +38,7 @@ def maybe_add_cloud_run_auth(
                 f"Attached Google Cloud Run IAM id_token to request headers for {audience}"
             )
         else:
-            logger.warning(
-                f"Failed to obtain Google Cloud Run IAM id_token for {audience}"
-            )
+            logger.warning(f"Failed to obtain Google Cloud Run IAM id_token for {audience}")
     except Exception as e:
         logger.warning(f"Cloud Run IAM auth header not added for {url}: {e}")
     return headers

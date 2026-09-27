@@ -115,9 +115,7 @@ def register_chunker(cls: type[BaseTextChunker]) -> type[BaseTextChunker]:
     """
     key = cls.name
     if not key:
-        raise ValueError(
-            f"Chunker {cls.__name__} must declare a non-empty 'name' class attribute"
-        )
+        raise ValueError(f"Chunker {cls.__name__} must declare a non-empty 'name' class attribute")
     existing = _CHUNKER_REGISTRY.get(key)
     if existing is not None and existing is not cls:
         raise ValueError(
@@ -219,12 +217,8 @@ class SentenceChunker(BaseTextChunker):
             # Trim leading/trailing whitespace for span hygiene, matching
             # ParagraphChunker behaviour so downstream annotation offsets
             # align regardless of which chunker produced them.
-            start_char = sent.start_char + (
-                len(sentence_text) - len(sentence_text.lstrip())
-            )
-            end_char = sent.end_char - (
-                len(sentence_text) - len(sentence_text.rstrip())
-            )
+            start_char = sent.start_char + (len(sentence_text) - len(sentence_text.lstrip()))
+            end_char = sent.end_char - (len(sentence_text) - len(sentence_text.rstrip()))
             trimmed = text[start_char:end_char]
             if not trimmed:
                 continue
@@ -389,8 +383,7 @@ class SlidingWindowChunker(BaseTextChunker):
             raise ValueError(f"overlap must be >= 0, got {overlap}")
         if overlap >= window_size:
             raise ValueError(
-                f"overlap ({overlap}) must be < window_size ({window_size}) "
-                "to avoid infinite loops"
+                f"overlap ({overlap}) must be < window_size ({window_size}) to avoid infinite loops"
             )
         self.window_size = window_size
         self.overlap = overlap

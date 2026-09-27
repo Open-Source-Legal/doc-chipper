@@ -203,7 +203,7 @@ class BaseChunkedParser(BaseParser):
             raise DocumentParsingError(
                 f"Cannot determine page count for document {document.label}: {e}",
                 is_transient=False,
-            )
+            ) from e
 
         # Validate config eagerly — a misconfigured parser should fail
         # consistently regardless of document size.
@@ -221,7 +221,7 @@ class BaseChunkedParser(BaseParser):
                 overlap=self.chunk_overlap,
             )
         except ValueError as e:
-            raise DocumentParsingError(str(e), is_transient=False)
+            raise DocumentParsingError(str(e), is_transient=False) from e
 
         if len(chunks) <= 1:
             # No chunking needed – parse the whole document in one shot
@@ -230,7 +230,7 @@ class BaseChunkedParser(BaseParser):
                 "below chunking threshold – parsing as single request"
             )
             result = self._parse_chunk_with_retry(
-                                document=document,
+                document=document,
                 chunk_pdf_bytes=pdf_bytes,
                 chunk_index=0,
                 total_chunks=1,
@@ -241,9 +241,7 @@ class BaseChunkedParser(BaseParser):
                 # Route through reassembly for consistent chunk-prefixed IDs,
                 # even for single-chunk documents.
                 result = _reassemble_chunk_results([result], [0])
-                result = self._post_reassemble_hook(
-                    document, result, pdf_bytes, **all_kwargs
-                )
+                result = self._post_reassemble_hook(document, result, pdf_bytes, **all_kwargs)
             return result
 
         # Chunked parsing
@@ -256,7 +254,7 @@ class BaseChunkedParser(BaseParser):
         if self.max_concurrent_chunks <= 1:
             # Sequential: split lazily to reduce peak memory
             chunk_results = self._dispatch_sequential(
-                                document=document,
+                document=document,
                 chunks=chunks,
                 pdf_bytes=pdf_bytes,
                 total_chunks=len(chunks),
@@ -281,12 +279,12 @@ class BaseChunkedParser(BaseParser):
                         f"Failed to split PDF for document {document.label}, "
                         f"chunk {idx} (pages {chunk.start}-{chunk.end}): {e}",
                         is_transient=False,
-                    )
+                    ) from e
                 # page_offset is the parse ``start``: local page i is global page start+i.
                 chunk_data.append((idx, chunk_bytes, chunk.start))
 
             chunk_results = self._dispatch_concurrent(
-                                document=document,
+                document=document,
                 chunk_data=chunk_data,
                 total_chunks=len(chunks),
                 **all_kwargs,
@@ -313,9 +311,7 @@ class BaseChunkedParser(BaseParser):
         )
 
         # Post-reassembly hook (e.g. image extraction on full PDF)
-        reassembled = self._post_reassemble_hook(
-            document, reassembled, pdf_bytes, **all_kwargs
-        )
+        reassembled = self._post_reassemble_hook(document, reassembled, pdf_bytes, **all_kwargs)
 
         return reassembled
 
@@ -344,10 +340,10 @@ class BaseChunkedParser(BaseParser):
                     f"Failed to split PDF for document {document.label}, "
                     f"chunk {chunk_index} (pages {chunk.start}-{chunk.end}): {e}",
                     is_transient=False,
-                )
+                ) from e
 
             result = self._parse_chunk_with_retry(
-                                document=document,
+                document=document,
                 chunk_pdf_bytes=chunk_bytes,
                 chunk_index=chunk_index,
                 total_chunks=total_chunks,
@@ -388,7 +384,7 @@ class BaseChunkedParser(BaseParser):
             for chunk_index, chunk_bytes, page_offset in chunk_data:
                 future = executor.submit(
                     self._parse_chunk_with_retry,
-                                        document=document,
+                    document=document,
                     chunk_pdf_bytes=chunk_bytes,
                     chunk_index=chunk_index,
                     total_chunks=total_chunks,
@@ -446,9 +442,7 @@ class BaseChunkedParser(BaseParser):
         for attempt in range(1 + self.chunk_retry_limit):
             try:
                 if attempt > 0:
-                    backoff = min(
-                        5 * (2 ** (attempt - 1)), MAX_CHUNK_RETRY_BACKOFF_SECONDS
-                    )
+                    backoff = min(5 * (2 ** (attempt - 1)), MAX_CHUNK_RETRY_BACKOFF_SECONDS)
                     logger.info(
                         f"Retrying chunk {chunk_index} for document {document.label} "
                         f"(attempt {attempt + 1}, backoff {backoff}s)"
@@ -456,7 +450,7 @@ class BaseChunkedParser(BaseParser):
                     time.sleep(backoff)
 
                 return self._parse_single_chunk_impl(
-                                        document=document,
+                    document=document,
                     chunk_pdf_bytes=chunk_pdf_bytes,
                     chunk_index=chunk_index,
                     total_chunks=total_chunks,
@@ -468,9 +462,7 @@ class BaseChunkedParser(BaseParser):
                 last_error = e
                 if not e.is_transient:
                     raise
-                logger.warning(
-                    f"Chunk {chunk_index} transient error on attempt {attempt + 1}: {e}"
-                )
+                logger.warning(f"Chunk {chunk_index} transient error on attempt {attempt + 1}: {e}")
 
             except Exception as e:
                 last_error = e
@@ -499,6 +491,6 @@ def _reassemble_chunk_results(
     if not chunk_results:
         raise ValueError("Cannot reassemble empty chunk_results list")
     reassembler = ChunkReassembler()
-    for idx, (chunk, offset) in enumerate(zip(chunk_results, page_offsets)):
+    for idx, (chunk, offset) in enumerate(zip(chunk_results, page_offsets, strict=True)):
         reassembler.add_chunk(chunk, page_offset=offset, chunk_index=idx)
     return reassembler.finalize()
