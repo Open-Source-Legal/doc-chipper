@@ -1,0 +1,29 @@
+# Changelog
+
+## Unreleased
+
+### Stateless extraction for embedders ([#1](https://github.com/Open-Source-Legal/Gremlins/issues/1))
+
+- **Stateless extractor (G1).** `gremlins extractor` is a warm worker process
+  that talks over stdio or a Unix socket and persists nothing. It returns the
+  export, the thumbnail and the converted PDF. See [docs/extractor.md](docs/extractor.md).
+- **Coded diagnostics (G2).** `diagnostics: [{code, page?, detail}]` sits next
+  to `warnings`. The codes are `encrypted`, `corrupt`, `unsupported`, `partial`
+  and `ocr_low_confidence`.
+- **Offsets and provenance (G5).** PAWLs tokens can carry their character span
+  in `content`. Each result records the Gremlins version, the components used,
+  the parser service image digests and a hash of the settings (secrets excluded).
+- **Images out of line (G6).** Images can come back as separate outputs instead
+  of base64 inside tokens, and PAWLs can be compacted. Both are on by default in
+  the extractor.
+- **Flagging enrichers (G7).** `repeated_header_footer`, `hyphen_join` and
+  `language` add annotations and leave `content` unchanged.
+- **Expanders (G3).** A new component kind with `email` (`.eml`) and `zip`.
+  Each returns the container's record plus its children, and the caller drives
+  any recursion. MSG, MBOX and PST are tracked in
+  [#3](https://github.com/Open-Source-Legal/Gremlins/issues/3).
+- **Hidden content and redactions (G4).** `docx_hidden_content` flags tracked
+  changes, comments and hidden text at document level (`doc_labels` plus a
+  diagnostic). Span-level flags wait on Docxodus emitting revision offsets.
+  `pdf_redaction` flags redactions that leak and labels the tokens under them
+  `LEAKY_REDACTION`.
