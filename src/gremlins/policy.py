@@ -52,6 +52,7 @@ def component_kinds(
         (ComponentKind.PARSER, options.parser),
         (ComponentKind.CONVERTER, options.converter),
         (ComponentKind.THUMBNAILER, options.thumbnailer),
+        (ComponentKind.EXPANDER, options.expander),
         *[(ComponentKind.ENRICHER, name) for name in options.enrichers],
     ]
     for kind, name in requested:

@@ -1,4 +1,4 @@
-"""End-to-end document pipeline: convert → parse → enrich → thumbnail.
+"""End-to-end document pipeline: (expand →) convert → parse → enrich → thumbnail.
 
 This is the orchestration the job worker runs, and the one-call entry point
 for library users::
@@ -24,7 +24,7 @@ import dataclasses
 import logging
 import time
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from gremlins.core.document import DocumentInput
 from gremlins.core.enricher import BaseEnricher
@@ -34,6 +34,7 @@ from gremlins.core.exceptions import (
     FileConversionError,
     GremlinsError,
 )
+from gremlins.core.expander import BaseExpander, Expansion
 from gremlins.core.file_converter import BaseFileConverter
 from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.parser import BaseParser
@@ -56,8 +57,8 @@ from gremlins.utils.token_offsets import assign_token_offsets
 
 logger = logging.getLogger(__name__)
 
-# (stage, detail) progress callback. Stages: converting, parsing, enriching,
-# thumbnailing.
+# (stage, detail) progress callback. Stages: expanding, converting, parsing,
+# enriching, thumbnailing.
 ProgressCallback = Callable[[str, dict[str, Any]], None]
 
 __all__ = [
@@ -180,8 +181,30 @@ def run_pipeline(
     used: UsedComponents = {}
     converted_by: Optional[str] = None
     converted_pdf: Optional[bytes] = None
+    expansion: Optional[Expansion] = None
 
     try:
+        # 0. Expand containers: the record and children go back to the caller;
+        # only the container's body (if any) continues down the pipeline.
+        if options.expander:
+            expander = _instantiate(ComponentKind.EXPANDER, options.expander, options)
+            if not isinstance(expander, BaseExpander):  # pragma: no cover
+                raise ComponentNotFoundError(f"'{options.expander}' is not an expander")
+            if expander.can_expand(document):
+                notify("expanding", {"expander": options.expander})
+                started = time.monotonic()
+                try:
+                    expansion = expander.expand(document)
+                finally:
+                    _collect(expander, options.expander, diagnostics)
+                timings["expand"] = time.monotonic() - started
+                used["expander"] = (options.expander, expander)
+                if expansion.body is None:
+                    return _container_extraction(
+                        document, options, expansion, diagnostics, used, warnings, timings
+                    )
+                document = expansion.body
+
         # 1. Convert unsupported formats to PDF.
         if options.converter:
             converter = _instantiate(ComponentKind.CONVERTER, options.converter, options)
@@ -288,6 +311,50 @@ def run_pipeline(
         provenance=_provenance(used, options, applied, warnings),
         warnings=warnings,
         timings=timings,
+        **_expansion_fields(options, expansion),
+    )
+
+
+def _expansion_fields(options: PipelineOptions, expansion: Optional[Expansion]) -> dict[str, Any]:
+    if expansion is None:
+        return {}
+    return {
+        "expanded_by": options.expander,
+        "record": expansion.record,
+        "children": list(expansion.children),
+    }
+
+
+def _container_extraction(
+    document: DocumentInput,
+    options: PipelineOptions,
+    expansion: Expansion,
+    diagnostics: list[Diagnostic],
+    used: UsedComponents,
+    warnings: list[str],
+    timings: dict[str, float],
+) -> Extraction:
+    """The result for a container with no body of its own: nothing is parsed."""
+    export = cast(
+        OpenContractDocExport,
+        {
+            "title": document.title,
+            "description": document.description,
+            "content": "",
+            "page_count": 0,
+            "pawls_file_content": [],
+            "labelled_text": [],
+            "doc_labels": [],
+        },
+    )
+    return Extraction(
+        export=export,
+        parser="",
+        diagnostics=diagnostics,
+        provenance=_provenance(used, options, [], warnings),
+        warnings=warnings,
+        timings=timings,
+        **_expansion_fields(options, expansion),
     )
 
 

@@ -33,7 +33,15 @@ BUILTINS = {
     ComponentKind.PARSER: {"docling", "llamaparse", "warp_ingest", "docxodus", "text", "markdown"},
     ComponentKind.CONVERTER: {"gotenberg"},
     ComponentKind.THUMBNAILER: {"pdf", "text", "docx"},
-    ComponentKind.ENRICHER: {"pdf_outline"},
+    ComponentKind.ENRICHER: {
+        "pdf_outline",
+        "repeated_header_footer",
+        "hyphen_join",
+        "language",
+        "pdf_redaction",
+        "docx_hidden_content",
+    },
+    ComponentKind.EXPANDER: {"zip", "email"},
 }
 
 

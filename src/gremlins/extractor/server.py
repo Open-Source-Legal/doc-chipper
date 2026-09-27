@@ -13,7 +13,9 @@ Requests::
                          diagnostics, provenance, warnings, timings
                  parts:  export (JSON), thumbnail?, converted_pdf?,
                          image:<content_hash>* (tokens reference
-                         "gremlins-image:<content_hash>")
+                         "gremlins-image:<content_hash>"),
+                         child:<n>* with options.expander (header adds
+                         expanded_by, record, children metadata)
     shutdown  -> {"ok": true}; the process then exits 0
 
 Failures come back as ``{"ok": false, "error": {"type", "message",
@@ -49,6 +51,7 @@ import gremlins
 from gremlins.core.document import DocumentInput
 from gremlins.extraction import Extraction, classify_error
 from gremlins.extractor.protocol import (
+    CHILD_PART_PREFIX,
     IMAGE_PART_PREFIX,
     PROTOCOL_VERSION,
     Frame,
@@ -376,6 +379,18 @@ class Extractor:
         for content_hash, image in result.images.items():
             media_type = _MEDIA_TYPES.get(image.format.lower(), "application/octet-stream")
             parts.append(Part(f"{IMAGE_PART_PREFIX}{content_hash}", image.data, media_type))
+        children = []
+        for index, child in enumerate(result.children):
+            children.append(
+                {
+                    "index": index,
+                    "filename": child.filename,
+                    "mime_type": child.mime_type,
+                    "title": child.title,
+                    "metadata": child.metadata,
+                }
+            )
+            parts.append(Part(f"{CHILD_PART_PREFIX}{index}", child.data, child.mime_type))
         header = {
             "id": request_id,
             "ok": True,
@@ -387,4 +402,8 @@ class Extractor:
             "warnings": result.warnings,
             "timings": result.timings,
         }
+        if result.expanded_by is not None:
+            header["expanded_by"] = result.expanded_by
+            header["record"] = result.record
+            header["children"] = children
         return header, parts

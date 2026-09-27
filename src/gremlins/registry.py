@@ -24,6 +24,7 @@ from typing import Any, Optional
 from gremlins.core.base_component import PipelineComponentBase
 from gremlins.core.enricher import BaseEnricher
 from gremlins.core.exceptions import ComponentNotFoundError
+from gremlins.core.expander import BaseExpander
 from gremlins.core.file_converter import BaseFileConverter
 from gremlins.core.parser import BaseParser
 from gremlins.core.thumbnailer import BaseThumbnailGenerator
@@ -36,6 +37,7 @@ class ComponentKind(str, Enum):
     CONVERTER = "converters"
     THUMBNAILER = "thumbnailers"
     ENRICHER = "enrichers"
+    EXPANDER = "expanders"
 
     @property
     def entry_point_group(self) -> str:
@@ -51,6 +53,7 @@ _BASE_CLASSES: dict[ComponentKind, type[PipelineComponentBase]] = {
     ComponentKind.CONVERTER: BaseFileConverter,
     ComponentKind.THUMBNAILER: BaseThumbnailGenerator,
     ComponentKind.ENRICHER: BaseEnricher,
+    ComponentKind.EXPANDER: BaseExpander,
 }
 
 

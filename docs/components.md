@@ -150,6 +150,14 @@ _No settings._
 
 ## Enrichers
 
+### `docx_hidden_content` — DOCX Hidden Content Detector
+
+`gremlins.enrichers.docx_hidden_content_enricher.DocxHiddenContentEnricher` · handles: docx
+
+Flags tracked changes, comments and hidden text in DOCX files that the parsed text does not show.
+
+_No settings._
+
 ### `hyphen_join` — Line-break Hyphenation Flagger
 
 `gremlins.enrichers.hyphenation_enricher.HyphenationEnricher` · handles: pdf, txt, md, docx
@@ -180,6 +188,16 @@ Reads a PDF's embedded /Outlines bookmarks and appends hierarchical OC_SECTION t
 | `max_entries` |  | optional | `500` | Maximum number of OC_SECTION annotations emitted for a single document. |
 | `max_depth` |  | optional | `6` | Maximum /Outlines nesting depth walked; deeper branches are pruned. |
 
+### `pdf_redaction` — Leaky Redaction Detector
+
+`gremlins.enrichers.pdf_redaction_enricher.PdfRedactionEnricher` · handles: pdf
+
+Flags redaction boxes and unapplied /Redact annotations that still have extractable text underneath.
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `darkness_threshold` | `GREMLINS_REDACTION_DARKNESS_THRESHOLD` | optional | `0.25` | Fill colours at or below this lightness (0 = black, 1 = white) count as redaction boxes |
+
 ### `repeated_header_footer` — Repeated Header/Footer Flagger
 
 `gremlins.enrichers.repeated_header_footer_enricher.RepeatedHeaderFooterEnricher` · handles: pdf
@@ -191,4 +209,28 @@ Annotates running headers and footers (lines repeated in the page margins) witho
 | `margin_fraction` | `GREMLINS_HEADER_FOOTER_MARGIN_FRACTION` | optional | `0.1` | Height of the top/bottom margin bands, as a fraction of the page |
 | `min_page_fraction` | `GREMLINS_HEADER_FOOTER_MIN_PAGE_FRACTION` | optional | `0.5` | Fraction of pages a margin line must appear on to be flagged |
 | `min_pages` | `GREMLINS_HEADER_FOOTER_MIN_PAGES` | optional | `3` | Documents with fewer pages are left unflagged |
+
+## Expanders
+
+### `email` — Email Expander
+
+`gremlins.expanders.email_expander.EmailExpander` · handles: eml
+
+Opens an RFC 822 email: headers as the record, the message text as the document body, attachments (including forwarded messages) as children.
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `max_children` | `GREMLINS_EMAIL_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `GREMLINS_EMAIL_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+
+### `zip` — ZIP Expander
+
+`gremlins.expanders.zip_expander.ZipExpander` · handles: zip
+
+Returns each file in a ZIP archive as a child document.
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `max_children` | `GREMLINS_ZIP_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `GREMLINS_ZIP_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
 

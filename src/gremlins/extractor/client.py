@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any, BinaryIO, Optional
 
 from gremlins.extractor.protocol import (
+    CHILD_PART_PREFIX,
     IMAGE_PART_PREFIX,
     Frame,
     Part,
@@ -57,10 +58,17 @@ class ExtractResult:
     converted_pdf: Optional[bytes] = None
     # content hash -> image part (``images: "separate"``)
     images: dict[str, Part] = field(default_factory=dict)
+    # (metadata, bytes) per child of an expanded container, in order.
+    children: list[tuple[dict[str, Any], bytes]] = field(default_factory=list)
 
     @property
     def diagnostics(self) -> list[dict[str, Any]]:
         return self.header.get("diagnostics") or []
+
+    @property
+    def record(self) -> Optional[dict[str, Any]]:
+        """The container's record, when an expander ran."""
+        return self.header.get("record")
 
     @property
     def provenance(self) -> Optional[dict[str, Any]]:
@@ -76,6 +84,12 @@ class ExtractResult:
         if export_part is None:
             raise ProtocolError("extract response has no 'export' part")
         converted = frame.part("converted_pdf")
+        children = []
+        for meta in frame.header.get("children") or []:
+            part = frame.part(f"{CHILD_PART_PREFIX}{meta['index']}")
+            if part is None:
+                raise ProtocolError(f"child {meta['index']} listed without a part")
+            children.append((meta, part.data))
         return cls(
             header=frame.header,
             export=json.loads(export_part.data),
@@ -86,6 +100,7 @@ class ExtractResult:
                 for p in frame.parts
                 if p.name.startswith(IMAGE_PART_PREFIX)
             },
+            children=children,
         )
 
 

@@ -97,6 +97,7 @@ with ExtractorClient.spawn(["--max-documents", "100"]) as client:
 | `converter` | string | `--default-converter` |
 | `enrichers` | list of strings | `[]` |
 | `thumbnail` / `thumbnailer` | bool / string | `false` / route by file type |
+| `expander` | string (`zip`, `email`, …) | none |
 | `settings` | `{component: {setting: value}}` | `{}` |
 | `parser_kwargs` | object | `{}` |
 | `images` | `"separate"` / `"inline"` | `"separate"` |
@@ -151,7 +152,18 @@ It carries these parts:
 | `thumbnail` | `image/png` / `image/jpeg` | when requested and rendered |
 | `converted_pdf` | `application/pdf` | when a converter ran |
 | `image:<content_hash>` | `image/png` / `image/jpeg` | one per distinct image, with `images: "separate"` |
+| `child:<n>` | the child's MIME type | one per child, when an `expander` opened the document |
 
+- **Expanded containers.** When an `expander` handles the document, the
+  header also carries:
+  - `expanded_by`, the expander's name.
+  - `record`, for example email headers or an archive listing.
+  - `children`: `[{"index", "filename", "mime_type", "title", "metadata"}]`,
+    matching the `child:<n>` parts.
+
+  `export` is the container's parsed body (an email's text), or an empty
+  export when it has none. The caller extracts each child with a new `extract`
+  request, so it controls recursion depth and fan-out.
 - **`diagnostics`**: `[{"code", "detail", "page", "component"}]`.
   - Components report codes such as `ocr_low_confidence`.
   - A skipped enricher or thumbnailer adds `partial`.

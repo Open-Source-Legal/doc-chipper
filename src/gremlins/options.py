@@ -29,6 +29,9 @@ class PipelineOptions:
     """What to run for one document.
 
     Attributes:
+        expander: Registered expander name. When it handles the document, the
+            container's record and children come back on the Extraction.
+            Only its ``body``, if any, is parsed.
         parser: Registered parser name; None routes by file type.
         converter: Registered converter name, or None for no conversion.
         enrichers: Ordered enricher chain.
@@ -55,6 +58,7 @@ class PipelineOptions:
     converter: Optional[str] = None
     enrichers: list[str] = field(default_factory=list)
     thumbnail: bool = False
+    expander: Optional[str] = None
     thumbnailer: Optional[str] = None
     settings: dict[str, dict[str, Any]] = field(default_factory=dict)
     parser_kwargs: dict[str, Any] = field(default_factory=dict)
@@ -124,6 +128,7 @@ class PipelineOptions:
             enrichers=list(enrichers),
             thumbnail=bool(data.get("thumbnail", False)),
             thumbnailer=data.get("thumbnailer"),
+            expander=data.get("expander"),
             settings={k: dict(v) for k, v in settings.items()},
             parser_kwargs=dict(data.get("parser_kwargs") or {}),
             images=images,
@@ -141,6 +146,7 @@ REQUEST_FIELDS: dict[str, type] = {
     "enrichers": list,
     "thumbnail": bool,
     "thumbnailer": str,
+    "expander": str,
     "settings": dict,
     "parser_kwargs": dict,
     "images": str,

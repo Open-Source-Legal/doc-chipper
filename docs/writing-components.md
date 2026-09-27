@@ -9,6 +9,7 @@ Every component is a subclass of one base in `gremlins.core`:
 | converter | `core/file_converter.py::BaseFileConverter` | `_convert_to_pdf_impl(file_bytes, filename, **kw) -> bytes \| None` | `convert(document)` |
 | enricher | `core/enricher.py::BaseEnricher` | `_enrich_document_impl(document, export_data, **kw) -> OpenContractDocExport` | `enrich_document(document, export)` |
 | thumbnailer | `core/thumbnailer.py::BaseThumbnailGenerator` | `_generate_thumbnail_impl(txt_content, pdf_bytes, **kw) -> (bytes, ext) \| None` | `generate_thumbnail(document)` |
+| expander | `core/expander.py::BaseExpander` | `_expand_impl(document, **kw) -> Expansion(record, children, body)` | `expand(document)` |
 
 `document` is a `core/document.py::DocumentInput` (bytes, filename,
 mime_type, title, description, document_id, metadata). Components must not
@@ -70,6 +71,30 @@ extractor points `tempfile` at a per-request directory, which it removes after
 each request. Don't print to stdout: in stdio mode the extractor redirects it,
 but it is still noise.
 
+## Flagging, not rewriting
+
+Enrichers must not rewrite `content` or PAWLs tokens. Offsets, token indices
+and downstream annotations all depend on them. To mark a running header, a
+hyphenated word or a leaky redaction, add structural annotations or
+`doc_labels`; `enrichers/_flagging.py` has helpers for both. Assert in tests
+that `content` comes back byte-identical.
+
+## Expanders
+
+An expander opens a container document, such as an email or an archive.
+
+- It declares `supported_mime_types` / `supported_extensions`.
+- It returns an `Expansion`:
+  - `record`: JSON-serializable metadata.
+  - `children`: `DocumentInput`s.
+  - `body`: optionally, a `DocumentInput` for the container's own text, which
+    the pipeline parses as the container's export.
+- The pipeline never recurses. Children go back to the caller on
+  `Extraction.children`.
+- Bound what you read, since containers are an easy decompression bomb.
+  `expanders/_limits.py::Budget` does the accounting. Report skipped
+  members with `self.report("partial" | "encrypted", …)`.
+
 ## Chunked parsing
 
 `BaseChunkedParser` splits PDFs above `min_pages_for_chunking` into
@@ -81,8 +106,8 @@ Return chunk-local page indices; the base class offsets them.
 ## Registering
 
 Add an entry point in your package's `pyproject.toml` under
-`gremlins.parsers`, `gremlins.converters`, `gremlins.enrichers` or
-`gremlins.thumbnailers`. After installation it appears in
+`gremlins.parsers`, `gremlins.converters`, `gremlins.enrichers`,
+`gremlins.thumbnailers` or `gremlins.expanders`. After installation it appears in
 `gremlins components`, `GET /v1/components`, and is selectable by name in job
 options. Routing defaults (`GREMLINS_DEFAULT_PARSERS`) can point file types
 at it.

@@ -264,3 +264,24 @@ def test_error_response_carries_diagnostics(run_extractor):
     assert err.diagnostics == [
         {"code": "partial", "detail": "page 2 unreadable", "page": 1, "component": "reportfail"}
     ]
+
+
+def test_expanded_container_returns_record_and_child_parts(run_extractor):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr("a.txt", b"alpha")
+        archive.writestr("sub/b.txt", b"beta")
+    result = run_extractor().client.extract(
+        buf.getvalue(), "application/zip", filename="x.zip", options={"expander": "zip"}
+    )
+    assert result.header["expanded_by"] == "zip"
+    assert result.record["type"] == "zip"
+    assert [(meta["filename"], data) for meta, data in result.children] == [
+        ("a.txt", b"alpha"),
+        ("b.txt", b"beta"),
+    ]
+    assert result.children[1][0]["metadata"] == {"container_path": "sub/b.txt"}
+    assert result.children[0][0]["mime_type"] == "text/plain"

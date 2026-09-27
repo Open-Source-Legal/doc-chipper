@@ -14,8 +14,9 @@ live beside it, never inside it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, Optional, get_args
+from typing import Any, Literal, Optional, get_args
 
+from gremlins.core.document import DocumentInput
 from gremlins.core.exceptions import ComponentNotFoundError, GremlinsError
 from gremlins.types.dicts import OpenContractDocExport
 
@@ -105,6 +106,12 @@ class Extraction:
     images: dict[str, ImageOutput] = field(default_factory=dict)
     diagnostics: list[Diagnostic] = field(default_factory=list)
     provenance: Optional[Provenance] = None
+    # Set when an expander opened a container document (G3). ``export`` is
+    # then the parsed body, or an empty export if the container has none.
+    # The caller extracts each child itself.
+    expanded_by: Optional[str] = None
+    record: Optional[dict[str, Any]] = None
+    children: list[DocumentInput] = field(default_factory=list)
 
 
 # Deprecated alias; kept for one release.

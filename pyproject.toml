@@ -90,6 +90,12 @@ pdf_outline = "gremlins.enrichers.pdf_outline_enricher:PdfOutlineEnricher"
 repeated_header_footer = "gremlins.enrichers.repeated_header_footer_enricher:RepeatedHeaderFooterEnricher"
 hyphen_join = "gremlins.enrichers.hyphenation_enricher:HyphenationEnricher"
 language = "gremlins.enrichers.language_enricher:LanguageEnricher"
+pdf_redaction = "gremlins.enrichers.pdf_redaction_enricher:PdfRedactionEnricher"
+docx_hidden_content = "gremlins.enrichers.docx_hidden_content_enricher:DocxHiddenContentEnricher"
+
+[project.entry-points."gremlins.expanders"]
+zip = "gremlins.expanders.zip_expander:ZipExpander"
+email = "gremlins.expanders.email_expander:EmailExpander"
 
 [project.urls]
 Homepage = "https://github.com/Open-Source-Legal/Gremlins"

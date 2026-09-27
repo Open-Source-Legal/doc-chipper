@@ -27,6 +27,8 @@ MAX_HEADER_BYTES = 16 * 1024 * 1024
 DEFAULT_PART_TYPE = "application/octet-stream"
 # Response parts carrying out-of-line images are named "image:<content_hash>".
 IMAGE_PART_PREFIX = "image:"
+# ...and child documents of an expanded container "child:<index>".
+CHILD_PART_PREFIX = "child:"
 
 
 class ProtocolError(Exception):
