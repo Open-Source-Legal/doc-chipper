@@ -286,7 +286,7 @@ def expand_pawls_pages(
             if tok is None:
                 continue
             start = offsets[position] if offsets else None
-            if isinstance(start, int) and not isinstance(start, bool):
+            if isinstance(start, int) and not isinstance(start, bool) and start >= 0:
                 tok["char_start"] = start
                 tok["char_end"] = start + len(tok["text"])
             tokens.append(tok)

@@ -104,3 +104,11 @@ def test_service_security_reexports_core_policy():
 
     assert security.JobSettingsRejected is SettingsRejected
     assert security.check_job_settings is check_settings
+
+
+@pytest.mark.parametrize("name", ["service_image_digest", "max_children", "max_total_bytes"])
+def test_deployment_settings_are_refused_under_safe(name):
+    kinds = {"zip": ComponentKind.EXPANDER, "docling": ComponentKind.PARSER}
+    component = "docling" if name == "service_image_digest" else "zip"
+    with pytest.raises(SettingsRejected, match="fixed by the deployment"):
+        check_settings({component: {name: 1}}, "safe", kinds)

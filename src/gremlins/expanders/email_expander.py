@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import binascii
 import email
 import email.policy
+import posixpath
 from dataclasses import dataclass
 from email.message import EmailMessage
 from html.parser import HTMLParser
@@ -14,6 +16,8 @@ from gremlins.core.exceptions import DocumentParsingError
 from gremlins.core.expander import BaseExpander, Expansion
 from gremlins.expanders._limits import Budget, max_children_field, max_total_bytes_field
 
+# Malformed parts a message can carry; they skip that part, not the message.
+_DECODE_ERRORS = (LookupError, UnicodeError, ValueError, binascii.Error)
 _HEADERS = ("from", "to", "cc", "bcc", "reply-to", "subject", "date", "message-id")
 
 
@@ -45,6 +49,14 @@ class _TextExtractor(HTMLParser):
     def text(self) -> str:
         lines = [" ".join(line.split()) for line in "".join(self.parts).splitlines()]
         return "\n".join(line for line in lines if line)
+
+
+def _safe_filename(name: Optional[str]) -> str:
+    """The last path component of an attachment name (never ``../x`` or ``/x``)."""
+    if not name:
+        return ""
+    base = posixpath.basename(name.replace("\\", "/")).strip()
+    return "" if base in (".", "..") else base
 
 
 def html_to_text(html: str) -> str:
@@ -85,8 +97,13 @@ class EmailExpander(BaseExpander):
         children: list[DocumentInput] = []
         attachments: list[dict[str, Any]] = []
         for index, part in enumerate(message.iter_attachments()):
-            filename = part.get_filename() or f"attachment-{index + 1}"
-            data = self._part_bytes(part)
+            filename = _safe_filename(part.get_filename()) or f"attachment-{index + 1}"
+            try:
+                data = self._part_bytes(part)
+            except _DECODE_ERRORS as e:
+                attachments.append({"filename": filename, "skipped": "corrupt"})
+                self.report("corrupt", f"Attachment '{filename}' undecodable ({type(e).__name__})")
+                continue
             entry: dict[str, Any] = {
                 "filename": filename,
                 "mime_type": part.get_content_type(),
@@ -109,7 +126,12 @@ class EmailExpander(BaseExpander):
         record["attachments"] = attachments
         if budget.skipped:
             self.report("partial", f"{len(budget.skipped)} attachment(s) skipped: limits")
-        return Expansion(record=record, children=children, body=self._body(message, document))
+        try:
+            body = self._body(message, document)
+        except _DECODE_ERRORS as e:
+            self.report("corrupt", f"Message body undecodable ({type(e).__name__})")
+            body = None
+        return Expansion(record=record, children=children, body=body)
 
     @staticmethod
     def _part_bytes(part: EmailMessage) -> bytes:
@@ -125,7 +147,12 @@ class EmailExpander(BaseExpander):
         part = message.get_body(preferencelist=("plain", "html"))
         if part is None:
             return None
-        text = part.get_content()
+        try:
+            text = part.get_content()
+        except LookupError:
+            # An unknown charset: keep the text, replacing undecodable bytes.
+            payload = part.get_payload(decode=True) or b""
+            text = payload.decode("utf-8", "replace")
         if part.get_content_type() == "text/html":
             text = html_to_text(text)
         stem = document.filename.rsplit(".", 1)[0] or "email"

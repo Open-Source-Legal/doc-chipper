@@ -285,3 +285,44 @@ def test_expanded_container_returns_record_and_child_parts(run_extractor):
     ]
     assert result.children[1][0]["metadata"] == {"container_path": "sub/b.txt"}
     assert result.children[0][0]["mime_type"] == "text/plain"
+
+
+def test_protocol_errors_are_permanent_and_exit_nonzero(run_extractor):
+    running = run_extractor()
+    running.client._writer.write(b"\x00\x00\x00\x03{x}")
+    running.client._writer.flush()
+    frame = read_frame(running.client._reader)
+    assert frame.header["error"]["transient"] is False
+    assert running.finished()
+    assert running.extractor.exit_code == 1
+
+
+def test_oversized_declared_part_is_a_protocol_error(run_extractor):
+    running = run_extractor()
+    header = json.dumps({"op": "extract", "parts": [{"name": "input", "length": 2**70}]})
+    running.client._writer.write(len(header).to_bytes(4, "big") + header.encode())
+    running.client._writer.flush()
+    frame = read_frame(running.client._reader)
+    assert frame.header["error"]["type"] == "ProtocolError"
+    assert running.finished()
+
+
+def test_orphaned_request_dirs_of_dead_processes_are_swept(base_tmpdir):
+    import subprocess
+    import sys
+
+    from gremlins.extractor.server import Extractor
+
+    dead = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True
+    ).stdout.strip()
+    orphan = base_tmpdir / f"gremlins-req-{dead}-abc"
+    orphan.mkdir()
+    (orphan / "plaintext.txt").write_text("secret")
+    alive = base_tmpdir / f"gremlins-req-{os.getppid()}-def"
+    alive.mkdir()
+    unrelated = base_tmpdir / "keep-me"
+    unrelated.mkdir()
+    Extractor(ExtractorConfig(), tmpdir=str(base_tmpdir))
+    assert not orphan.exists()
+    assert alive.exists() and unrelated.exists()

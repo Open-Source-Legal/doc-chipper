@@ -33,6 +33,9 @@ LlamaParse. `tests/unit/test_core_boundary.py` enforces this.
     (`tempfile.tempdir` and `TMPDIR`), so library temp files land there.
   - The directory is removed *before* the response is written.
   - If removal fails, the process answers with a `TempCleanupError` and exits 1.
+  - A process killed with SIGKILL can't clean up. At startup, each extractor
+    removes `gremlins-req-<pid>-*` dirs whose process no longer exists, so a
+    pool can share one tmpfs.
 - **`--require-tmpfs`.** The process refuses to start (exit 2) unless the
   temp dir is on `tmpfs` or `ramfs`, as read from `/proc/mounts`. Use it in
   production. Without the flag, a disk-backed temp dir only logs a warning.
@@ -196,8 +199,12 @@ Any failure returns this header, and the process keeps serving:
 - `diagnostics` holds what was reported before the failure.
 - Requests that are well framed but malformed (a missing `input` part, an
   unknown op, bad options) get `ok: false` with `transient: false`.
-- Frames the process cannot parse get one `ProtocolError` response, and then
-  the connection closes, because the stream is no longer aligned.
+- Frames the process cannot parse get one `ProtocolError` response
+  (`transient: false`), and then the connection closes, because the stream is
+  no longer aligned.
+  - In stdio mode the process then exits 1, which distinguishes it from a
+    normal recycle (exit 0).
+  - The parts in one frame may total at most 4 GiB.
 
 ## Running it
 

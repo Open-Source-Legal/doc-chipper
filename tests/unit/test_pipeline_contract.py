@@ -277,3 +277,12 @@ def test_separate_images_compact_pawls_and_offsets():
     seen = SeeingEnricher.seen[0]
     assert isinstance(seen, list) and "base64_data" in seen[0]["tokens"][2]
     assert seen[0]["tokens"][1]["char_start"] == 6
+
+
+def test_malformed_encrypt_dictionary_lets_the_parser_try(monkeypatch):
+    from pypdf import PdfReader
+
+    monkeypatch.setattr(
+        PdfReader, "decrypt", lambda self, pw: (_ for _ in ()).throw(KeyError("/R"))
+    )
+    assert inspect_pdf(_encrypted_pdf("pw")) is None

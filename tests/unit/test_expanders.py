@@ -189,3 +189,27 @@ def test_policy_resolves_expanders():
     assert kinds["zip"] is ComponentKind.EXPANDER
     with pytest.raises(ComponentNotFoundError):
         component_kinds(PipelineOptions.from_dict({"expander": "tar"}))
+
+
+def test_damaged_zip_member_is_skipped_not_fatal():
+    raw = bytearray(_zip({"good.txt": b"fine", "bad.txt": b"will be damaged"}))
+    offset = raw.find(b"will be damaged")
+    raw[offset] ^= 0xFF  # CRC mismatch on read
+    expander = ZipExpander(environ={})
+    expansion = expander.expand(_zip_doc(bytes(raw)))
+    assert [c.filename for c in expansion.children] == ["good.txt"]
+    assert expansion.record["members"][1]["skipped"] == "corrupt"
+    assert [d.code for d in expander.diagnostics] == ["corrupt"]
+
+
+def test_email_with_unknown_charset_and_hostile_filename():
+    raw = (
+        b"From: a@example.com\r\nSubject: s\r\nMIME-Version: 1.0\r\n"
+        b'Content-Type: multipart/mixed; boundary="B"\r\n\r\n'
+        b'--B\r\nContent-Type: text/plain; charset="x-bogus"\r\n\r\nHello there\r\n'
+        b"--B\r\nContent-Type: application/octet-stream\r\n"
+        b'Content-Disposition: attachment; filename="../../etc/passwd"\r\n\r\nxx\r\n--B--\r\n'
+    )
+    expansion = EmailExpander(environ={}).expand(DocumentInput(data=raw, filename="m.eml"))
+    assert expansion.body.text().strip() == "Hello there"
+    assert [c.filename for c in expansion.children] == ["passwd"]

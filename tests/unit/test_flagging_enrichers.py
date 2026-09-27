@@ -264,3 +264,13 @@ def test_real_pdf_through_the_pipeline():
     assert {a["long_description"] for a in hyphenated} == {"agreement"}
     assert result.export["doc_labels"] == ["LANGUAGE_EN"]
     assert "agree-" in result.export["content"]  # untouched
+
+
+def test_numbered_headings_on_successive_pages_are_not_running_headers():
+    pages = [
+        _page(i, _line(20, f"ARTICLE {i + 1}"), _line(300, f"Terms of article {i + 1}"))
+        for i in range(4)
+    ]
+    export = _pdf_export(pages)
+    _, added = _enrich(RepeatedHeaderFooterEnricher(environ={}), pdf_document(b"%PDF"), export)
+    assert added == []

@@ -35,8 +35,11 @@ def inspect_pdf(data: bytes) -> Optional[PdfProblem]:
                 # AES without the optional crypto backend: cannot tell.
                 logger.info("Cannot check PDF encryption: pypdf crypto backend missing")
                 return None
-            except Exception:
-                return "encrypted"
+            except Exception as e:
+                # A malformed or unsupported /Encrypt dict: unknown, so let the
+                # parser try rather than failing a file it might read.
+                logger.info("Cannot check PDF encryption (%s)", type(e).__name__)
+                return None
         len(reader.pages)
     except Exception as e:
         logger.info("pypdf could not open the PDF (%s)", type(e).__name__)

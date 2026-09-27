@@ -7,8 +7,9 @@ number). Each occurrence is annotated ``REPEATED_HEADER`` or
 line's PAWLs tokens.
 
 - ``content`` and the tokens are left untouched.
-- Digits are normalised before lines are compared, so "Page 3 of 10" and
-  "Page 4 of 10" count as the same footer.
+- Page-number lines match with digits ignored, so "Page 3 of 10" and
+  "Page 4 of 10" count as the same footer. Other lines must match exactly,
+  so numbered headings on successive pages are not flagged.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ HEADER_LABEL = "REPEATED_HEADER"
 FOOTER_LABEL = "REPEATED_FOOTER"
 _DIGITS = re.compile(r"\d+")
 _SPACE = re.compile(r"\s+")
+_PAGE_NUMBER = re.compile(r"(?:page|p\.|pg\.?)?\s*[-–—]?\s*#\s*[-–—]?\s*(?:(?:of|/)\s*#)?")
 
 
 def group_lines(tokens: list[PawlsTokenPythonType], indices: list[int]) -> list[list[int]]:
@@ -61,8 +63,16 @@ def group_lines(tokens: list[PawlsTokenPythonType], indices: list[int]) -> list[
 
 
 def _signature(tokens: list[PawlsTokenPythonType], line: list[int]) -> str:
-    text = " ".join(tokens[i]["text"] for i in line)
-    return _SPACE.sub(" ", _DIGITS.sub("#", text.lower())).strip()
+    """What must match across pages for a line to count as repeated.
+
+    Digits are ignored only in page-number-like lines ("Page 3 of 10",
+    "- 4 -", "12"). Elsewhere the text must match exactly, so numbered
+    headings ("ARTICLE 1", "ARTICLE 2" at the top of successive pages) are
+    not mistaken for a running header.
+    """
+    text = _SPACE.sub(" ", " ".join(tokens[i]["text"] for i in line).lower()).strip()
+    normalised = _DIGITS.sub("#", text)
+    return normalised if _PAGE_NUMBER.fullmatch(normalised) else text
 
 
 class RepeatedHeaderFooterEnricher(BaseEnricher):

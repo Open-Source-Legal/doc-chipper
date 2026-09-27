@@ -39,6 +39,7 @@ _STORY_PREFIXES = ("word/document", "word/header", "word/footer", "word/footnote
 _COMMENT_PARTS = ("word/comments.xml",)
 # Per-part decompressed-size cap (decompression-bomb guard).
 MAX_PART_BYTES = 64 * 1024 * 1024
+_OFF = {"0", "false", "off"}
 
 
 class _Capped(io.RawIOBase):
@@ -75,7 +76,9 @@ def scan_docx(data: bytes) -> Counter:
                     if is_story and tag in TRACKED:
                         counts[TRACKED[tag]] += 1
                     elif is_story and tag == f"{W}vanish":
-                        counts["hidden_runs"] += 1
+                        # <w:vanish w:val="0"/> switches hiding *off*.
+                        if element.get(f"{W}val", "1").lower() not in _OFF:
+                            counts["hidden_runs"] += 1
                     elif is_comments and tag == f"{W}comment":
                         counts["comments"] += 1
                     element.clear()

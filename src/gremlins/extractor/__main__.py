@@ -96,6 +96,9 @@ def _serve_socket(extractor, path: str) -> None:
             conn, _ = listener.accept()
             with conn, conn.makefile("rb") as reader, conn.makefile("wb") as writer:
                 extractor.serve(reader, writer)
+            if not extractor.stopped:
+                # One bad connection must not fail the listener.
+                extractor.exit_code = 0
     finally:
         listener.close()
         try:

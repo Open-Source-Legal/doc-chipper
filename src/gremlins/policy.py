@@ -19,9 +19,13 @@ POLICIES = ("safe", "all", "none")
 
 # Setting names containing these redirect a component's network traffic.
 NETWORK_SETTING_MARKERS = ("url", "host", "endpoint", "base_uri", "address")
-# Settings only the deployment may set: they are recorded as provenance, so a
-# request must not be able to relabel its output.
-DEPLOYMENT_SETTINGS = frozenset({"service_image_digest"})
+# Settings only the deployment may set: the image digest is recorded as
+# provenance (a request must not relabel its output), and the expanders'
+# decompression-bomb limits guard the process itself.
+DEPLOYMENT_SETTINGS = frozenset({"service_image_digest", "max_children", "max_total_bytes"})
+# Deployment settings that describe layout rather than output, so they stay
+# out of the settings hash.
+PROVENANCE_EXCLUDED_SETTINGS = frozenset({"service_image_digest"})
 
 
 class SettingsRejected(ValueError):

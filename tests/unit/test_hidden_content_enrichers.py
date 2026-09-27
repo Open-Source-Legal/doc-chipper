@@ -194,3 +194,8 @@ def test_unreadable_docx_raises_a_permanent_enrichment_error():
         DocxHiddenContentEnricher(environ={}).enrich_document(
             _document(b"not a zip"), {"content": "", "labelled_text": []}
         )
+
+
+def test_vanish_switched_off_is_not_hidden():
+    body = '<w:p><w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t>shown</w:t></w:r></w:p>'
+    assert scan_docx(_docx(body)) == {}

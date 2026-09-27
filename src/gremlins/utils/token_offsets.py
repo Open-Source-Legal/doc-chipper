@@ -77,7 +77,12 @@ def assign_token_offsets(export: OpenContractDocExport) -> int:
     for i, token in enumerate(tokens):
         text = token["text"]
         start = token.get("char_start")
-        if isinstance(start, int) and content[start : start + len(text)] == text:
+        if (
+            isinstance(start, int)
+            and not isinstance(start, bool)
+            and 0 <= start <= len(content) - len(text)
+            and content[start : start + len(text)] == text
+        ):
             token["char_end"] = start + len(text)
             cursor = max(cursor, start + len(text))
             assigned += 1

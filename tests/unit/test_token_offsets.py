@@ -123,3 +123,14 @@ def test_compact_offsets_with_gaps_and_bad_arrays():
     assert "char_start" not in tokens[0] and tokens[1]["char_end"] == 3
     compact["p"][0]["o"] = [0]  # wrong length: ignored
     assert all("char_start" not in t for t in expand_pawls_pages(compact)[0]["tokens"])
+
+
+def test_negative_or_out_of_range_preset_offsets_are_recomputed():
+    export = _export("alpha beta", ["alpha", "beta"])
+    tokens = _tokens(export)
+    tokens[1]["char_start"] = -4  # content[-4:0] slicing trick must not pass
+    tokens[0]["char_start"] = True
+    assign_token_offsets(export)
+    assert (tokens[0]["char_start"], tokens[1]["char_start"]) == (0, 6)
+    compact = {"v": 2, "p": [{"w": 1, "h": 1, "t": [[0, 0, 1, 1, "a"]], "o": [-1]}]}
+    assert "char_start" not in expand_pawls_pages(compact)[0]["tokens"][0]

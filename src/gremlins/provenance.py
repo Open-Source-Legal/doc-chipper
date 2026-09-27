@@ -28,7 +28,7 @@ import gremlins
 from gremlins.core.base_component import PipelineComponentBase
 from gremlins.core.settings_schema import SettingType
 from gremlins.extraction import Provenance
-from gremlins.policy import DEPLOYMENT_SETTINGS, is_network_setting
+from gremlins.policy import PROVENANCE_EXCLUDED_SETTINGS, is_network_setting
 
 # role ("parser", "converter", "enricher.0", "thumbnailer") -> (name, instance)
 UsedComponents = dict[str, tuple[str, PipelineComponentBase]]
@@ -56,7 +56,7 @@ def hashable_settings(component: PipelineComponentBase) -> dict[str, Any]:
         for key, value in resolved.items()
         if schema.get(key, {}).get("type") != SettingType.SECRET.value
         and not is_network_setting(key)
-        and key not in DEPLOYMENT_SETTINGS
+        and key not in PROVENANCE_EXCLUDED_SETTINGS
     }
 
 

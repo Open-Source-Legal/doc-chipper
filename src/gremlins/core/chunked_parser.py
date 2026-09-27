@@ -412,7 +412,10 @@ class BaseChunkedParser(BaseParser):
                     )
                 results[chunk_index] = result
         finally:
-            executor.shutdown(wait=False, cancel_futures=True)
+            # Cancel queued chunks and wait for running ones, so no thread
+            # holding this document outlives the call (the extractor serves
+            # one document at a time and promises no document state after).
+            executor.shutdown(wait=True, cancel_futures=True)
 
         # All None slots would have raised above; cast for type checkers.
         return cast(list[OpenContractDocExport], results)

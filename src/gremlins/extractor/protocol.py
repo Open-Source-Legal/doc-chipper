@@ -24,6 +24,8 @@ PROTOCOL_VERSION = 1
 _LENGTH = struct.Struct(">I")
 # A header describes a request; it never carries document bytes.
 MAX_HEADER_BYTES = 16 * 1024 * 1024
+# Upper bound on all parts of one frame together.
+MAX_FRAME_PART_BYTES = 4 * 1024 * 1024 * 1024
 DEFAULT_PART_TYPE = "application/octet-stream"
 # Response parts carrying out-of-line images are named "image:<content_hash>".
 IMAGE_PART_PREFIX = "image:"
@@ -31,11 +33,11 @@ IMAGE_PART_PREFIX = "image:"
 CHILD_PART_PREFIX = "child:"
 
 
-class ProtocolError(Exception):
+class ProtocolError(ValueError):
     """The byte stream does not follow the framing.
 
     After this the stream is no longer aligned on a frame boundary, so the
-    connection cannot continue.
+    connection cannot continue. A ``ValueError``, so it classifies as permanent.
     """
 
 
@@ -100,6 +102,9 @@ def read_frame(stream: BinaryIO) -> Optional[Frame]:
     specs = header.get("parts", [])
     if not isinstance(specs, list) or not all(_valid_part_spec(s) for s in specs):
         raise ProtocolError("Header 'parts' must be a list of {name, length, type?} objects")
+    declared = sum(spec["length"] for spec in specs)
+    if declared > MAX_FRAME_PART_BYTES:
+        raise ProtocolError(f"Parts total {declared} bytes, over {MAX_FRAME_PART_BYTES}")
     parts = []
     for spec in specs:
         data = _read_exact(stream, spec["length"])

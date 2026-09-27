@@ -92,7 +92,9 @@ An expander opens a container document, such as an email or an archive.
 - The pipeline never recurses. Children go back to the caller on
   `Extraction.children`.
 - Bound what you read, since containers are an easy decompression bomb.
-  `expanders/_limits.py::Budget` does the accounting. Report skipped
+  `expanders/_limits.py::Budget` does the accounting. `max_children` and
+  `max_total_bytes` are deployment-only settings: the safe policy refuses
+  them per request. Report skipped
   members with `self.report("partial" | "encrypted", …)`.
 
 ## Chunked parsing

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import posixpath
 import zipfile
+import zlib
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -55,7 +56,15 @@ class ZipExpander(BaseExpander):
                 if not budget.admit(info.filename, info.file_size):
                     entry["skipped"] = "limit"
                     continue
-                data = self._read_bounded(archive, info, budget)
+                try:
+                    data = self._read_bounded(archive, info, budget)
+                except (zipfile.BadZipFile, zlib.error, EOFError) as e:
+                    self._reject(budget, info, entry, "corrupt", e)
+                    continue
+                except (NotImplementedError, RuntimeError) as e:
+                    # AES (method 99), an unsupported compression method...
+                    self._reject(budget, info, entry, "unsupported", e)
+                    continue
                 if data is None:
                     entry["skipped"] = "limit"
                     continue
@@ -71,6 +80,15 @@ class ZipExpander(BaseExpander):
         if budget.skipped:
             self.report("partial", f"{len(budget.skipped)} archive member(s) skipped: limits")
         return Expansion(record={"type": "zip", "members": members}, children=children)
+
+    def _reject(
+        self, budget: Budget, info: zipfile.ZipInfo, entry: dict, code: str, exc: Exception
+    ) -> None:
+        """Skip an unreadable member but keep the rest of the archive."""
+        budget.children -= 1
+        budget.total_bytes -= info.file_size
+        entry["skipped"] = code
+        self.report(code, f"Archive member '{info.filename}' unreadable ({type(exc).__name__})")
 
     @staticmethod
     def _read_bounded(archive: zipfile.ZipFile, info: zipfile.ZipInfo, budget: Budget):

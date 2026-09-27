@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -68,6 +69,8 @@ from gremlins.registry import component_catalog
 logger = logging.getLogger(__name__)
 
 TMPDIR_ENV = "GREMLINS_TMPDIR"
+REQUEST_DIR_PREFIX = "gremlins-req-"
+_REQUEST_DIR = re.compile(rf"{REQUEST_DIR_PREFIX}(\d+)-")
 MEMORY_FILESYSTEMS = frozenset({"tmpfs", "ramfs"})
 _TEMP_ENV_VARS = ("TMPDIR", "TEMP", "TMP")
 _MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
@@ -184,7 +187,7 @@ def request_tempdir(base: str) -> Iterator[str]:
     Requests are sequential, so rebinding the process-wide ``tempfile.tempdir``
     (and ``TMPDIR`` for child processes) is safe.
     """
-    path = tempfile.mkdtemp(prefix="gremlins-req-", dir=base)
+    path = tempfile.mkdtemp(prefix=f"{REQUEST_DIR_PREFIX}{os.getpid()}-", dir=base)
     saved_tempdir = tempfile.tempdir
     saved_env = {name: os.environ.get(name) for name in _TEMP_ENV_VARS}
     tempfile.tempdir = path
@@ -200,6 +203,39 @@ def request_tempdir(base: str) -> Iterator[str]:
             else:
                 os.environ[name] = value
         _remove_tree(path)
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # exists, owned by someone else
+    return True
+
+
+def sweep_orphaned_request_dirs(base: str) -> list[str]:
+    """Remove request dirs left by extractor processes that no longer exist.
+
+    A process killed with SIGKILL (a caller's deadline, the OOM killer) never
+    runs its cleanup, so its request dir, possibly holding plaintext copies of
+    the document, would otherwise outlive it on a shared tmpfs. Dirs of live
+    processes, including pool siblings sharing ``base``, are left alone.
+    """
+    removed = []
+    for name in os.listdir(base):
+        match = _REQUEST_DIR.match(name)
+        path = os.path.join(base, name)
+        if not match or not os.path.isdir(path) or os.path.islink(path):
+            continue
+        pid = int(match.group(1))
+        if pid == os.getpid() or not _pid_alive(pid):
+            shutil.rmtree(path, ignore_errors=True)
+            removed.append(path)
+    if removed:
+        logger.warning("Removed %d orphaned request temp dir(s)", len(removed))
+    return removed
 
 
 def _remove_tree(path: str) -> None:
@@ -236,6 +272,7 @@ class Extractor:
         if tmpdir is None:
             tmpdir, _ = resolve_tmpdir(self.config)
         self.tmpdir = tmpdir
+        sweep_orphaned_request_dirs(tmpdir)
         self.documents_handled = 0
         self.stopped = False
         # Non-zero when the process must exit because of a failure.
@@ -251,6 +288,8 @@ class Extractor:
                 # The stream is misaligned; answer once and drop the connection.
                 logger.warning("Protocol error; closing connection: %s", e)
                 self._send(writer, error_header(None, e))
+                # Distinguish a desynchronised stream from a normal recycle.
+                self.exit_code = 1
                 return
             if frame is None:
                 return
