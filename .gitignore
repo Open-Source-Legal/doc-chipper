@@ -10,3 +10,6 @@ dist/
 build/
 *.egg-info/
 .env
+
+# Local superpowers design docs; never committed
+docs/superpowers/
