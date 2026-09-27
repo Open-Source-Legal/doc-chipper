@@ -1,7 +1,8 @@
 """Tests for entry-point discovery and component resolution.
 
-Ports the relevant parts of OpenContracts' ``test_pipeline_registry.py`` and
-``FileConverterRegistryTestCase`` (discovery, metadata, lookup by name).
+Covers the intent of OpenContracts' ``FileConverterRegistryTestCase``
+(discovery, metadata, lookup by name) against the entry-point registry that
+replaces OpenContracts' module-scanning ``pipeline/registry.py``.
 """
 
 import pytest

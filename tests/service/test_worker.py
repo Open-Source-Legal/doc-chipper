@@ -187,3 +187,29 @@ def test_run_forever_processes_and_stops(store):
     worker.stop()
     thread.join(timeout=3)
     assert store.get_job("job1").status == JobStatus.SUCCEEDED
+
+
+def test_job_requeued_after_lost_worker_is_capped(store, delivered):
+    """A lapsed-lease requeue at the attempt cap fails instead of running again."""
+    _queue_job(store, attempts=2)
+    ran = []
+
+    def runner(document, options, progress):
+        ran.append(1)
+        return _ok_result(document, options, progress)
+
+    Worker(store, make_settings(max_attempts=2), runner=runner).process_next(0.1)
+    record = store.get_job("job1")
+    assert ran == []
+    assert record.status == JobStatus.FAILED
+    assert record.error.type == "MaxAttemptsExceeded"
+    assert store.get_blob("job1", BLOB_INPUT) is None
+    assert [r.status for r in delivered] == [JobStatus.FAILED]
+
+
+def test_job_below_cap_after_lost_worker_runs(store, delivered):
+    _queue_job(store, attempts=1)
+    Worker(store, make_settings(max_attempts=2), runner=_ok_result).process_next(0.1)
+    record = store.get_job("job1")
+    assert record.status == JobStatus.SUCCEEDED
+    assert record.attempts == 2

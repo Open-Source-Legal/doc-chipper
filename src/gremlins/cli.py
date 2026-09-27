@@ -25,7 +25,13 @@ def _serve(args: argparse.Namespace) -> int:
     from gremlins.service.app import create_app
 
     app = create_app(run_worker=args.with_worker)
-    uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level.lower())
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level=args.log_level.lower(),
+        access_log=args.access_log,
+    )
     return 0
 
 
@@ -99,6 +105,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=DEFAULT_PORT)
     serve.add_argument(
         "--with-worker", action="store_true", help="also process jobs in this process"
+    )
+    serve.add_argument(
+        "--access-log",
+        action="store_true",
+        help="enable the HTTP access log (off by default: it would record ?access_key=)",
     )
     serve.set_defaults(func=_serve)
 

@@ -116,6 +116,21 @@ class Worker:
         record = self.store.get_job(job_id)
         if record is None or record.status.is_terminal:
             return
+        # A job requeued after its worker died (lapsed lease) never reached
+        # _handle_failure, so enforce the attempt cap here too. Without it a
+        # document that crashes workers (e.g. OOM) would loop until its TTL.
+        if record.attempts >= self.settings.max_attempts:
+            self._fail(
+                record,
+                JobError(
+                    message=(
+                        f"Gave up after {record.attempts} attempt(s); the last "
+                        "attempt did not finish (worker lost)"
+                    ),
+                    type="MaxAttemptsExceeded",
+                ),
+            )
+            return
         data = self.store.get_blob(job_id, BLOB_INPUT)
         if data is None:
             self._fail(record, JobError(message="Input document expired", type="Expired"))

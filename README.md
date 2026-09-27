@@ -64,9 +64,13 @@ curl -N -H "X-Access-Key: Qm8…" localhost:8000/v1/jobs/9f1c…/events
 Parse a file locally, without the service:
 
 ```bash
-pip install "gremlins[pdf,text]"
-gremlins parse contract.txt --pretty > export.json
+pip install "os-legal-gremlins[pdf,text] @ git+https://github.com/Open-Source-Legal/Gremlins"
+gremlins parse contract.txt --settings '{"text": {"chunkers": [{"name": "paragraph"}]}}' --pretty
 ```
+
+(The text parser's default sentence chunker needs a spaCy model:
+`python -m spacy download en_core_web_lg`. The distribution is named
+`os-legal-gremlins`; the import name is `gremlins`.)
 
 ## HTTP API
 
@@ -270,8 +274,10 @@ client ──POST /v1/jobs──▶ API (stateless) ──▶ Redis: record, inp
   uniform 404. The HTTP API only resolves registered component names, never
   import paths. Per-job settings cannot touch secrets or redirect service
   URLs (SSRF). Callback URLs are resolved and refused if non-public. Uploads
-  are size-capped. There is no built-in rate limiting — put a gateway in front
-  for that.
+  are size-capped. The HTTP access log is off by default because
+  `?access_key=` would otherwise be written to it (`gremlins serve
+  --access-log` turns it on). There is no built-in rate limiting; put a
+  gateway in front for that.
 
 ## Output format
 
@@ -314,3 +320,6 @@ it isn't installed. The Docker image installs it.
 
 [GNU Affero General Public License v3.0](LICENSE). If you run a modified
 Gremlins as a network service, you must offer its users the modified source.
+
+Portions are derived from [OpenContracts](https://github.com/Open-Source-Legal/OpenContracts),
+used under the MIT License; see [NOTICE](NOTICE).

@@ -1,6 +1,6 @@
 """Regenerate docs/components.md from the registered components' schemas.
 
-    python scripts/gen_components_doc.py > docs/components.md
+python scripts/gen_components_doc.py > docs/components.md
 """
 
 from gremlins.registry import ComponentKind, list_components
