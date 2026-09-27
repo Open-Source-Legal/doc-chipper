@@ -23,6 +23,7 @@ from gremlins.core.parser import BaseParser
 from gremlins.core.settings_schema import (
     PipelineSetting,
     SettingType,
+    service_image_digest_setting,
 )
 from gremlins.types.dicts import OpenContractDocExport
 from gremlins.utils.cloud import maybe_add_cloud_run_auth
@@ -61,6 +62,7 @@ class DocxodusServiceParser(BaseParser):
                 )
             },
         )
+        service_image_digest: str = service_image_digest_setting("DOCXODUS_SERVICE_IMAGE_DIGEST")
         request_timeout: int = field(
             default=DOCXODUS_PARSER_REQUEST_TIMEOUT_SECONDS,
             metadata={

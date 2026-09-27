@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -31,12 +31,19 @@ class JobOptions(BaseModel):
     thumbnailer: Optional[str] = None
     settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
     parser_kwargs: dict[str, Any] = Field(default_factory=dict)
+    # Output shape. The defaults keep the classic export: images inline as
+    # base64, full PAWLs, no token offsets.
+    images: Literal["inline", "separate"] = "inline"
+    compact_pawls: bool = False
+    token_offsets: bool = False
 
 
 class JobError(BaseModel):
     message: str
     transient: bool = False
     type: str = "Error"
+    # Diagnostic code (e.g. "encrypted", "corrupt", "unsupported") when known.
+    code: Optional[str] = None
 
 
 class JobRecord(BaseModel):
@@ -70,6 +77,14 @@ class JobRecord(BaseModel):
     result_bytes: Optional[int] = None
     has_thumbnail: bool = False
     thumbnail_extension: Optional[str] = None
+    # The converter's PDF output, stored when a converter ran.
+    has_converted: bool = False
+    # Out-of-line images (``images: "separate"``): content hash -> format.
+    images: dict[str, str] = Field(default_factory=dict)
+    # Coded observations (gremlins.extraction.Diagnostic.to_dict()), also
+    # kept for failed jobs.
+    diagnostics: list[dict[str, Any]] = Field(default_factory=list)
+    provenance: Optional[dict[str, Any]] = None
 
     def public_view(self) -> dict[str, Any]:
         """Client-facing representation (drops the key hash)."""

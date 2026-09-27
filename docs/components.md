@@ -15,6 +15,7 @@ Parses PDF documents using Docling microservice API.
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
 | `service_url` | `DOCLING_PARSER_SERVICE_URL` | required | `''` | URL of the Docling parser microservice |
+| `service_image_digest` | `DOCLING_SERVICE_IMAGE_DIGEST` | optional | `''` | Image digest of the deployed service, recorded in provenance (set by the deployment, never per request) |
 | `request_timeout` | `DOCLING_PARSER_TIMEOUT` | optional | `600` | Request timeout in seconds |
 | `use_cloud_run_iam_auth` |  | optional | `False` | Force Google Cloud Run IAM authentication |
 | `extract_images` | `DOCLING_EXTRACT_IMAGES` | optional | `True` | Extract images from PDF for multimodal processing |
@@ -40,6 +41,7 @@ Parses DOCX documents using Docxodus microservice API.
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
 | `service_url` | `DOCXODUS_PARSER_SERVICE_URL` | required | `'http://docxodus-parser:8080/parse'` | URL of the Docxodus parser microservice |
+| `service_image_digest` | `DOCXODUS_SERVICE_IMAGE_DIGEST` | optional | `''` | Image digest of the deployed service, recorded in provenance (set by the deployment, never per request) |
 | `request_timeout` | `DOCXODUS_PARSER_TIMEOUT` | optional | `120` | Request timeout in seconds |
 | `use_cloud_run_iam_auth` | `DOCXODUS_USE_CLOUD_RUN_IAM_AUTH` | optional | `False` | Force Google Cloud Run IAM authentication |
 | `max_file_size_mb` | `DOCXODUS_MAX_FILE_SIZE_MB` | optional | `50` | Maximum DOCX file size in MB before base64 encoding |
@@ -92,6 +94,7 @@ Parses PDF documents using a Warp-Ingest microservice — a deterministic, rule-
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
 | `service_url` | `WARP_INGEST_PARSER_SERVICE_URL` | required | `'http://warp-ingest:5001/api/parse'` | URL of the Warp-Ingest /api/parse endpoint |
+| `service_image_digest` | `WARP_INGEST_SERVICE_IMAGE_DIGEST` | optional | `''` | Image digest of the deployed service, recorded in provenance (set by the deployment, never per request) |
 | `api_key` | `WARP_INGEST_API_KEY` | secret | `` | API key sent in the X-API-Key header; must match the Warp-Ingest service's WARP_API_KEY (which itself defaults to 'abc123'). Warp-Ingest always requires a key, so a blank value here yields a 401 from the service. |
 | `request_timeout` | `WARP_INGEST_PARSER_TIMEOUT` | optional | `3600` | Request timeout in seconds |
 | `use_cloud_run_iam_auth` | `WARP_INGEST_USE_CLOUD_RUN_IAM_AUTH` | optional | `False` | Force Google Cloud Run IAM authentication |
@@ -112,6 +115,7 @@ Converts office, legacy word-processor, spreadsheet, presentation, web, and imag
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
 | `service_url` | `GOTENBERG_SERVICE_URL` | optional | `'http://gotenberg:3000'` | Base URL of the Gotenberg service |
+| `service_image_digest` | `GOTENBERG_SERVICE_IMAGE_DIGEST` | optional | `''` | Image digest of the deployed service, recorded in provenance (set by the deployment, never per request) |
 | `request_timeout` | `GOTENBERG_CONVERTER_TIMEOUT` | optional | `300` | Conversion request timeout in seconds |
 | `convert_extensions` |  | optional | `''` | Comma-separated list of file extensions to convert to PDF (e.g. 'doc, rtf, odt, ppt'). Empty means every extension Gotenberg supports. Natively parsed formats (pdf, txt, docx, md) are always excluded. |
 

@@ -15,6 +15,10 @@ The v2 format reduces storage by:
 4. Coordinate precision normalization: round floats to 1 decimal place.
 5. Separated image metadata: image tokens carry a 6th element (dict) with
    compact keys, keeping the common text-only path lean.
+6. Optional character offsets: a page may carry ``"o"``, a list parallel to
+   ``"t"`` holding each token's ``char_start`` into the export's ``content``
+   (``null`` where unknown). ``char_end`` is ``char_start + len(text)``.
+   Readers that do not know ``"o"`` ignore it.
 
 Format spec::
 
@@ -184,11 +188,17 @@ def compact_pawls_pages(
             )
             return pages
 
+        kept = [tok for tok in tokens if isinstance(tok, dict)]
         compact_page: dict[str, Any] = {
             "w": _round(float(page_info.get("width", 0))),
             "h": _round(float(page_info.get("height", 0))),
-            "t": [_compact_token(tok) for tok in tokens if isinstance(tok, dict)],
+            "t": [_compact_token(tok) for tok in kept],
         }
+        offsets = [
+            tok["char_start"] if isinstance(tok.get("char_start"), int) else None for tok in kept
+        ]
+        if any(offset is not None for offset in offsets):
+            compact_page["o"] = offsets
         compact_pages.append(compact_page)
 
     return {"v": COMPACT_PAWLS_VERSION, "p": compact_pages}
@@ -267,11 +277,19 @@ def expand_pawls_pages(
         }
 
         compact_tokens = compact_page.get("t", [])
+        offsets = compact_page.get("o")
+        if not isinstance(offsets, list) or len(offsets) != len(compact_tokens):
+            offsets = None
         tokens: list[dict[str, Any]] = []
-        for tok_arr in compact_tokens:
+        for position, tok_arr in enumerate(compact_tokens):
             tok = _expand_token(tok_arr)
-            if tok is not None:
-                tokens.append(tok)
+            if tok is None:
+                continue
+            start = offsets[position] if offsets else None
+            if isinstance(start, int) and not isinstance(start, bool):
+                tok["char_start"] = start
+                tok["char_end"] = start + len(tok["text"])
+            tokens.append(tok)
 
         v1_pages.append({"page": page_info, "tokens": tokens})
 

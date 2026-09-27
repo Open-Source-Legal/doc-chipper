@@ -33,8 +33,31 @@ settings that redirect network traffic accordingly.
 Raise `core/exceptions.py` errors with `is_transient` set honestly: `True` for
 timeouts and 5xx (the worker retries), `False` for bad input and 4xx (the job
 fails at once). A parser returning `None` becomes a transient
-`DocumentParsingError`. Enrichers and thumbnailers may raise anything; the
-pipeline records a warning and continues.
+`DocumentParsingError`. Enrichers and thumbnailers may raise anything. The
+pipeline then records a warning and a `partial` diagnostic, and continues.
+
+When you know *why* a document failed, pass a diagnostic code:
+`DocumentParsingError("…", is_transient=False, code="encrypted")`. The codes
+are listed in `gremlins/extraction.py::DiagnosticCode`. For problems that
+don't stop the parse, call `self.report(code, detail, page=None)`, for example
+`self.report("ocr_low_confidence", "OCR confidence 0.41", page=3)`.
+
+- The pipeline collects these into `Extraction.diagnostics`, tagged with your
+  component's registered name.
+- They reach both the extractor's response and the job's `diagnostics`.
+- `report` is safe to call from chunked-parsing worker threads.
+
+## Service-backed components
+
+If your component calls a service the deployment runs itself, add
+`service_image_digest: str = service_image_digest_setting("MYSVC_SERVICE_IMAGE_DIGEST")`
+to its `Settings` (from `core/settings_schema.py`).
+
+- The deployment sets the image digest there, and it is reported in
+  `Extraction.provenance.service_images`.
+- Requests can never set it.
+- It is left out of `settings_hash`, like secrets and URL/host/endpoint
+  fields.
 
 ## Logging and temp files
 

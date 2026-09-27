@@ -1,5 +1,6 @@
 """The extractor request loop, driven in-process over a socketpair."""
 
+import hashlib
 import json
 import os
 import tempfile
@@ -213,3 +214,53 @@ def test_config_validation():
         ExtractorConfig(settings_policy="lax")
     with pytest.raises(ValueError):
         ExtractorConfig(max_documents=0)
+
+
+def test_extractor_defaults_separate_images_compact_pawls_and_offsets(run_extractor):
+    from tests.extractor.stubs import PNG
+
+    result = run_extractor().client.extract(
+        b"%PDF", "application/pdf", options={"parser": "images"}
+    )
+    png_hash = hashlib.sha256(PNG).hexdigest()
+    assert set(result.images) == {png_hash}
+    assert result.images[png_hash].data == PNG
+    assert result.images[png_hash].type == "image/png"
+    page = result.export["pawls_file_content"]["p"][0]
+    assert page["o"] == [0, 6, None]
+    assert page["t"][2][5]["p"] == f"gremlins-image:{png_hash}"
+    assert b"base64" not in json.dumps(result.export).encode()
+    assert result.diagnostics == [
+        {
+            "code": "ocr_low_confidence",
+            "detail": "low OCR confidence",
+            "page": 0,
+            "component": "images",
+        }
+    ]
+    provenance = result.provenance
+    assert provenance["components"]["parser"] == "images=tests.extractor.stubs:ImageParser"
+    assert len(provenance["settings_hash"]) == 64
+
+
+def test_request_can_opt_back_into_the_classic_export(run_extractor):
+    options = {
+        "parser": "images",
+        "images": "inline",
+        "compact_pawls": False,
+        "token_offsets": False,
+    }
+    result = run_extractor().client.extract(b"%PDF", "application/pdf", options=options)
+    assert result.images == {}
+    tokens = result.export["pawls_file_content"][0]["tokens"]
+    assert "base64_data" in tokens[2] and "char_start" not in tokens[0]
+
+
+def test_error_response_carries_diagnostics(run_extractor):
+    with pytest.raises(ExtractorError) as excinfo:
+        run_extractor().client.extract(b"x", "text/plain", options={"parser": "reportfail"})
+    err = excinfo.value
+    assert err.code == "corrupt"
+    assert err.diagnostics == [
+        {"code": "partial", "detail": "page 2 unreadable", "page": 1, "component": "reportfail"}
+    ]

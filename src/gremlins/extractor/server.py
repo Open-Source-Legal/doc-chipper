@@ -11,7 +11,9 @@ Requests::
               parts:  input
               -> header: ok, parser, converted_by, enrichers_applied,
                          diagnostics, provenance, warnings, timings
-                 parts:  export (JSON), thumbnail?, converted_pdf?
+                 parts:  export (JSON), thumbnail?, converted_pdf?,
+                         image:<content_hash>* (tokens reference
+                         "gremlins-image:<content_hash>")
     shutdown  -> {"ok": true}; the process then exits 0
 
 Failures come back as ``{"ok": false, "error": {"type", "message",
@@ -46,10 +48,16 @@ from typing import Any, BinaryIO, Optional
 import gremlins
 from gremlins.core.document import DocumentInput
 from gremlins.extraction import Extraction, classify_error
-from gremlins.extractor.protocol import PROTOCOL_VERSION, Frame, Part, ProtocolError
+from gremlins.extractor.protocol import (
+    IMAGE_PART_PREFIX,
+    PROTOCOL_VERSION,
+    Frame,
+    Part,
+    ProtocolError,
+)
 from gremlins.extractor.protocol import read_frame as _read_frame
 from gremlins.extractor.protocol import write_frame as _write_frame
-from gremlins.options import PipelineOptions
+from gremlins.options import IMAGES_SEPARATE, PipelineOptions
 from gremlins.pipeline import run_pipeline
 from gremlins.policy import POLICIES, check_settings, component_kinds
 from gremlins.registry import component_catalog
@@ -60,6 +68,13 @@ TMPDIR_ENV = "GREMLINS_TMPDIR"
 MEMORY_FILESYSTEMS = frozenset({"tmpfs", "ramfs"})
 _TEMP_ENV_VARS = ("TMPDIR", "TEMP", "TMP")
 _MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
+# The extractor's own output defaults (the service keeps today's shape):
+# images out of line, compact PAWLs, per-token character offsets.
+EXTRACTOR_OPTION_DEFAULTS = {
+    "images": IMAGES_SEPARATE,
+    "compact_pawls": True,
+    "token_offsets": True,
+}
 
 
 class InvalidRequest(ValueError):
@@ -333,7 +348,10 @@ class Extractor:
         if raw is not None and not isinstance(raw, dict):
             raise InvalidRequest("'options' must be an object")
         options = PipelineOptions.from_dict(
-            raw, default_converter=self.config.default_converter, allow_class_paths=False
+            raw,
+            default_converter=self.config.default_converter,
+            allow_class_paths=False,
+            request_defaults=EXTRACTOR_OPTION_DEFAULTS,
         )
         # Resolving every named component (the default converter included)
         # fails a bad request before any work.
@@ -355,6 +373,9 @@ class Extractor:
             parts.append(Part("thumbnail", data, media_type))
         if result.converted_pdf is not None:
             parts.append(Part("converted_pdf", result.converted_pdf, "application/pdf"))
+        for content_hash, image in result.images.items():
+            media_type = _MEDIA_TYPES.get(image.format.lower(), "application/octet-stream")
+            parts.append(Part(f"{IMAGE_PART_PREFIX}{content_hash}", image.data, media_type))
         header = {
             "id": request_id,
             "ok": True,

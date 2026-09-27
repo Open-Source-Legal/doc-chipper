@@ -36,9 +36,19 @@ class PipelineOptions:
         thumbnailer: Registered thumbnailer name; None routes by file type.
         settings: Per-component settings overrides keyed by component name.
         parser_kwargs: Call-time kwargs passed to ``parse_document``.
+        images: ``"inline"`` keeps extracted images as base64 in their PAWLs
+            tokens; ``"separate"`` moves them to ``Extraction.images``
+            (see :mod:`gremlins.images`).
+        compact_pawls: Emit ``pawls_file_content`` in compact v2 form
+            (:mod:`gremlins.utils.compact_pawls`).
+        token_offsets: Add ``char_start``/``char_end`` to PAWLs text tokens
+            (:mod:`gremlins.utils.token_offsets`).
         default_parsers / default_thumbnailers: File-type routing tables.
         allow_class_paths: Whether names may be dotted class paths (library
             use). The HTTP service and the extractor set this False.
+
+    The last three default off, keeping today's export shape. Front ends
+    choose their own defaults: the extractor turns all three on.
     """
 
     parser: Optional[str] = None
@@ -48,6 +58,9 @@ class PipelineOptions:
     thumbnailer: Optional[str] = None
     settings: dict[str, dict[str, Any]] = field(default_factory=dict)
     parser_kwargs: dict[str, Any] = field(default_factory=dict)
+    images: str = IMAGES_INLINE
+    compact_pawls: bool = False
+    token_offsets: bool = False
     default_parsers: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_PARSERS))
     default_thumbnailers: Mapping[str, str] = field(
         default_factory=lambda: dict(DEFAULT_THUMBNAILERS)
@@ -63,6 +76,7 @@ class PipelineOptions:
         default_parsers: Optional[Mapping[str, str]] = None,
         default_thumbnailers: Optional[Mapping[str, str]] = None,
         allow_class_paths: bool = False,
+        request_defaults: Optional[Mapping[str, Any]] = None,
     ) -> PipelineOptions:
         """Build options from a request's ``options`` object.
 
@@ -73,11 +87,13 @@ class PipelineOptions:
             default_parsers / default_thumbnailers: Routing tables (default:
                 the built-in tables).
             allow_class_paths: Trusted; never read from ``data``.
+            request_defaults: Values for request fields ``data`` omits (a
+                front end's own defaults, e.g. ``{"images": "separate"}``).
 
         Raises:
             InvalidOptions: On unknown fields or wrongly typed values.
         """
-        data = dict(data or {})
+        data = {**dict(request_defaults or {}), **dict(data or {})}
         unknown = sorted(set(data) - set(REQUEST_FIELDS))
         if unknown:
             raise InvalidOptions(f"Unknown option(s): {', '.join(unknown)}")
@@ -90,6 +106,9 @@ class PipelineOptions:
         enrichers = data.get("enrichers") or []
         if not all(isinstance(e, str) for e in enrichers):
             raise InvalidOptions("Option 'enrichers' must be a list of strings")
+        images = data.get("images") or IMAGES_INLINE
+        if images not in IMAGE_MODES:
+            raise InvalidOptions(f"Option 'images' must be one of: {', '.join(IMAGE_MODES)}")
         settings = data.get("settings") or {}
         for component, values in settings.items():
             if not isinstance(values, dict):
@@ -107,6 +126,9 @@ class PipelineOptions:
             thumbnailer=data.get("thumbnailer"),
             settings={k: dict(v) for k, v in settings.items()},
             parser_kwargs=dict(data.get("parser_kwargs") or {}),
+            images=images,
+            compact_pawls=bool(data.get("compact_pawls", False)),
+            token_offsets=bool(data.get("token_offsets", False)),
             allow_class_paths=allow_class_paths,
             **kwargs,
         )
@@ -121,8 +143,11 @@ REQUEST_FIELDS: dict[str, type] = {
     "thumbnailer": str,
     "settings": dict,
     "parser_kwargs": dict,
+    "images": str,
+    "compact_pawls": bool,
+    "token_offsets": bool,
 }
-_NULLABLE = frozenset({"parser", "converter", "thumbnailer", "settings", "parser_kwargs"})
+_NULLABLE = frozenset({"parser", "converter", "thumbnailer", "settings", "parser_kwargs", "images"})
 _TYPE_NAMES = {str: "a string", list: "a list", bool: "a boolean", dict: "an object"}
 
 

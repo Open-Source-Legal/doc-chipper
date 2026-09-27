@@ -99,8 +99,34 @@ with ExtractorClient.spawn(["--max-documents", "100"]) as client:
 | `thumbnail` / `thumbnailer` | bool / string | `false` / route by file type |
 | `settings` | `{component: {setting: value}}` | `{}` |
 | `parser_kwargs` | object | `{}` |
+| `images` | `"separate"` / `"inline"` | `"separate"` |
+| `compact_pawls` | bool | `true` |
+| `token_offsets` | bool | `true` |
 
-Unknown fields are rejected.
+Unknown fields are rejected. The last three are the extractor's own output
+defaults. The job service and library defaults are `inline`, `false` and
+`false`.
+
+- **`images: "separate"`**
+  - Each extracted image leaves its PAWLs token.
+  - The token keeps `content_hash`/`format` and gains
+    `image_path: "gremlins-image:<content_hash>"`.
+  - The bytes arrive as an `image:<content_hash>` part, deduplicated.
+  - The move happens after enrichers run, so enrichers see the classic export.
+    `gremlins.images.inline_images` reverses it.
+- **`compact_pawls: true`**
+  - `pawls_file_content` is compact v2 (`{"v": 2, "p": [...]}`, see
+    `gremlins.utils.compact_pawls`).
+  - Pages with offsets carry `"o"`, a list parallel to `"t"` of each token's
+    `char_start` (`null` where unknown).
+  - `expand_pawls_pages` restores them.
+- **`token_offsets: true`**
+  - Text tokens gain `char_start`/`char_end`, with
+    `content[char_start:char_end] == text`.
+  - Offsets are exact when the parser built `content` from its tokens (the
+    pdfplumber paths).
+  - For services whose `content` adds markup, a token gets offsets only when
+    it aligns unambiguously. It never gets wrong ones.
 
 ### Responses
 
@@ -124,6 +150,21 @@ It carries these parts:
 | `export` | `application/json` | always: the `OpenContractDocExport` |
 | `thumbnail` | `image/png` / `image/jpeg` | when requested and rendered |
 | `converted_pdf` | `application/pdf` | when a converter ran |
+| `image:<content_hash>` | `image/png` / `image/jpeg` | one per distinct image, with `images: "separate"` |
+
+- **`diagnostics`**: `[{"code", "detail", "page", "component"}]`.
+  - Components report codes such as `ocr_low_confidence`.
+  - A skipped enricher or thumbnailer adds `partial`.
+- **`provenance`**: `{"gremlins_version", "components", "service_images",
+  "settings_hash"}`.
+  - `components` maps each role (`parser`, `converter`, `enricher.0`, …,
+    `thumbnailer`) to `name=module:Class`.
+  - `settings_hash` is SHA-256 over canonical JSON of the resolved settings of
+    every component used, plus the parser kwargs and the applied enricher list.
+    Secrets, URL/host/endpoint fields and `service_image_digest` are excluded,
+    so identical output hashes the same in every trust zone.
+  - `service_images` maps a component to its service's image digest, from
+    `*_SERVICE_IMAGE_DIGEST` in the deployment. Requests cannot set it.
 
 Any failure returns this header, and the process keeps serving:
 
@@ -135,8 +176,12 @@ Any failure returns this header, and the process keeps serving:
 
 - `transient` comes from `gremlins.classify_error`. The job worker makes its
   retry decisions with the same function.
-- `code` is a diagnostic code such as `encrypted`, `corrupt` or `unsupported`,
-  when the failing component set one.
+- `code` is a diagnostic code, when known:
+  - `encrypted`: a password-protected PDF, detected before any parser runs.
+  - `corrupt`: pypdf cannot open the PDF and the parser failed too.
+  - `unsupported`: no parser or converter handles the format.
+  - Any code the failing component set.
+- `diagnostics` holds what was reported before the failure.
 - Requests that are well framed but malformed (a missing `input` part, an
   unknown op, bad options) get `ok: false` with `transient: false`.
 - Frames the process cannot parse get one `ProtocolError` response, and then

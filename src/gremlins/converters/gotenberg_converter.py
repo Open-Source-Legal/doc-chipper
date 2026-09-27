@@ -25,6 +25,7 @@ from gremlins.core.file_converter import BaseFileConverter
 from gremlins.core.settings_schema import (
     PipelineSetting,
     SettingType,
+    service_image_digest_setting,
 )
 
 logger = logging.getLogger(__name__)
@@ -210,6 +211,7 @@ class GotenbergFileConverter(BaseFileConverter):
                 )
             },
         )
+        service_image_digest: str = service_image_digest_setting("GOTENBERG_SERVICE_IMAGE_DIGEST")
         request_timeout: int = field(
             default=GOTENBERG_CONVERTER_REQUEST_TIMEOUT_SECONDS,
             metadata={

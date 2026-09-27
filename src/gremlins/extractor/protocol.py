@@ -25,6 +25,8 @@ _LENGTH = struct.Struct(">I")
 # A header describes a request; it never carries document bytes.
 MAX_HEADER_BYTES = 16 * 1024 * 1024
 DEFAULT_PART_TYPE = "application/octet-stream"
+# Response parts carrying out-of-line images are named "image:<content_hash>".
+IMAGE_PART_PREFIX = "image:"
 
 
 class ProtocolError(Exception):

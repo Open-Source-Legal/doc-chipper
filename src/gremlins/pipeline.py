@@ -20,6 +20,7 @@ additive: failures are recorded in ``result.warnings`` and skipped.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 from collections.abc import Callable
@@ -31,14 +32,27 @@ from gremlins.core.exceptions import (
     ComponentNotFoundError,
     DocumentParsingError,
     FileConversionError,
+    GremlinsError,
 )
 from gremlins.core.file_converter import BaseFileConverter
+from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.parser import BaseParser
 from gremlins.core.thumbnailer import BaseThumbnailGenerator
-from gremlins.extraction import Extraction, PipelineResult
-from gremlins.options import PipelineOptions
+from gremlins.extraction import (
+    Diagnostic,
+    Extraction,
+    ImageOutput,
+    PipelineResult,
+    Provenance,
+)
+from gremlins.images import hoist_images
+from gremlins.options import IMAGES_SEPARATE, PipelineOptions
+from gremlins.provenance import UsedComponents, build_provenance
 from gremlins.registry import ComponentKind, get_component_class
 from gremlins.types.dicts import OpenContractDocExport
+from gremlins.utils.compact_pawls import compact_pawls_pages
+from gremlins.utils.pdf_checks import inspect_pdf
+from gremlins.utils.token_offsets import assign_token_offsets
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +87,27 @@ def resolve_parser_name(document: DocumentInput, options: PipelineOptions) -> st
             f"No parser configured for MIME type '{document.mime_type}' "
             f"({document.label}); pass a converter or an explicit parser",
             is_transient=False,
+            code="unsupported",
         )
     return options.default_parsers[file_type.value]
+
+
+def _collect(component: Any, name: str, diagnostics: Optional[list[Diagnostic]]) -> None:
+    """Move a component's reported diagnostics into the run's list."""
+    if diagnostics is None:
+        return
+    for diagnostic in getattr(component, "diagnostics", None) or []:
+        if isinstance(diagnostic, Diagnostic):
+            diagnostics.append(
+                diagnostic
+                if diagnostic.component
+                else dataclasses.replace(diagnostic, component=name)
+            )
+
+
+def _partial(name: str, message: str, diagnostics: Optional[list[Diagnostic]]) -> None:
+    if diagnostics is not None:
+        diagnostics.append(Diagnostic(code="partial", detail=message, component=name))
 
 
 def run_enrichers(
@@ -85,19 +118,23 @@ def run_enrichers(
     options: Optional[PipelineOptions] = None,
     warnings: Optional[list[str]] = None,
     input_kwargs: Optional[dict[str, Any]] = None,
+    diagnostics: Optional[list[Diagnostic]] = None,
+    used: Optional[UsedComponents] = None,
 ) -> tuple[OpenContractDocExport, list[str]]:
     """Run an ordered enricher chain; return (export, names applied).
 
     Each enricher receives the previous one's output. Enrichment is additive
     and OPTIONAL: an enricher that will not load, is not a ``BaseEnricher``,
     does not support the document, or raises is logged and skipped, and the
-    chain continues with the last good export.
+    chain continues with the last good export. A failure also adds a
+    ``partial`` diagnostic when ``diagnostics`` is given.
     """
     options = options or PipelineOptions()
     current = export_data
     applied: list[str] = []
     kwargs = input_kwargs or {}
     for name in enrichers:
+        enricher = None
         try:
             enricher = _instantiate(ComponentKind.ENRICHER, name, options)
             if not isinstance(enricher, BaseEnricher):  # pragma: no cover - registry guards
@@ -108,12 +145,17 @@ def run_enrichers(
             result = enricher.enrich_document(document, current, **kwargs)
             if result is not None:
                 current = result
+            if used is not None:
+                used[f"enricher.{len(applied)}"] = (name, enricher)
             applied.append(name)
         except Exception as e:
             message = f"Enricher '{name}' failed; skipped: {e}"
             logger.warning(message, exc_info=True)
             if warnings is not None:
                 warnings.append(message)
+            _partial(name, message, diagnostics)
+        finally:
+            _collect(enricher, name, diagnostics)
     return current, applied
 
 
@@ -126,50 +168,81 @@ def run_pipeline(
 
     Raises:
         DocumentParsingError / FileConversionError: On fatal failures, with
-            ``is_transient`` set.
+            ``is_transient`` and, where known, ``code`` set. The diagnostics
+            collected before the failure ride along on ``exc.diagnostics``.
         ComponentNotFoundError: For unknown component names.
     """
     options = options or PipelineOptions()
     notify = progress or (lambda stage, detail: None)
     warnings: list[str] = []
+    diagnostics: list[Diagnostic] = []
     timings: dict[str, float] = {}
+    used: UsedComponents = {}
     converted_by: Optional[str] = None
     converted_pdf: Optional[bytes] = None
 
-    # 1. Convert unsupported formats to PDF.
-    if options.converter:
-        converter = _instantiate(ComponentKind.CONVERTER, options.converter, options)
-        if not isinstance(converter, BaseFileConverter):  # pragma: no cover
-            raise ComponentNotFoundError(f"'{options.converter}' is not a converter")
-        if converter.can_convert(document):
-            notify("converting", {"converter": options.converter})
-            started = time.monotonic()
-            document = converter.convert(document)
-            timings["convert"] = time.monotonic() - started
-            converted_by = options.converter
-            converted_pdf = document.data
-        elif document.file_type is None:
-            raise FileConversionError(
-                f"Converter '{options.converter}' does not handle "
-                f"'{document.filename}' and no parser supports "
-                f"'{document.mime_type}'",
-                is_transient=False,
-            )
+    try:
+        # 1. Convert unsupported formats to PDF.
+        if options.converter:
+            converter = _instantiate(ComponentKind.CONVERTER, options.converter, options)
+            if not isinstance(converter, BaseFileConverter):  # pragma: no cover
+                raise ComponentNotFoundError(f"'{options.converter}' is not a converter")
+            if converter.can_convert(document):
+                notify("converting", {"converter": options.converter})
+                started = time.monotonic()
+                try:
+                    document = converter.convert(document)
+                finally:
+                    _collect(converter, options.converter, diagnostics)
+                timings["convert"] = time.monotonic() - started
+                converted_by = options.converter
+                converted_pdf = document.data
+                used["converter"] = (options.converter, converter)
+            elif document.file_type is None:
+                raise FileConversionError(
+                    f"Converter '{options.converter}' does not handle "
+                    f"'{document.filename}' and no parser supports "
+                    f"'{document.mime_type}'",
+                    is_transient=False,
+                    code="unsupported",
+                )
 
-    # 2. Parse.
-    parser_name = resolve_parser_name(document, options)
-    parser = _instantiate(ComponentKind.PARSER, parser_name, options)
-    if not isinstance(parser, BaseParser):  # pragma: no cover
-        raise ComponentNotFoundError(f"'{parser_name}' is not a parser")
-    if parser.supported_file_types and not parser.supports(document):
-        raise DocumentParsingError(
-            f"Parser '{parser_name}' does not support '{document.mime_type}'",
-            is_transient=False,
-        )
-    notify("parsing", {"parser": parser_name})
-    started = time.monotonic()
-    export = parser.parse_document(document, **options.parser_kwargs)
-    timings["parse"] = time.monotonic() - started
+        # 2. Parse.
+        parser_name = resolve_parser_name(document, options)
+        parser = _instantiate(ComponentKind.PARSER, parser_name, options)
+        if not isinstance(parser, BaseParser):  # pragma: no cover
+            raise ComponentNotFoundError(f"'{parser_name}' is not a parser")
+        if parser.supported_file_types and not parser.supports(document):
+            raise DocumentParsingError(
+                f"Parser '{parser_name}' does not support '{document.mime_type}'",
+                is_transient=False,
+                code="unsupported",
+            )
+        pdf_problem = inspect_pdf(document.data) if document.file_type is FileTypeEnum.PDF else None
+        if pdf_problem == "encrypted":
+            raise DocumentParsingError(
+                "PDF is password-protected; no content can be extracted",
+                is_transient=False,
+                code="encrypted",
+            )
+        notify("parsing", {"parser": parser_name})
+        started = time.monotonic()
+        try:
+            export = parser.parse_document(document, **options.parser_kwargs)
+        except GremlinsError as e:
+            if pdf_problem == "corrupt" and e.code is None:
+                e.code = "corrupt"
+            raise
+        finally:
+            _collect(parser, parser_name, diagnostics)
+        timings["parse"] = time.monotonic() - started
+        used["parser"] = (parser_name, parser)
+    except GremlinsError as e:
+        e.diagnostics = [*diagnostics, *e.diagnostics]
+        raise
+
+    if options.token_offsets:
+        assign_token_offsets(export)
 
     # 3. Enrich (non-fatal).
     applied: list[str] = []
@@ -177,14 +250,31 @@ def run_pipeline(
         notify("enriching", {"enrichers": list(options.enrichers)})
         started = time.monotonic()
         export, applied = run_enrichers(
-            options.enrichers, document, export, options=options, warnings=warnings
+            options.enrichers,
+            document,
+            export,
+            options=options,
+            warnings=warnings,
+            diagnostics=diagnostics,
+            used=used,
         )
         timings["enrich"] = time.monotonic() - started
 
-    # 4. Thumbnail (non-fatal).
+    # 4. Output shape: the last export transforms, so enrichers see the
+    # familiar inline, full-PAWLs export.
+    images: dict[str, ImageOutput] = {}
+    if options.images == IMAGES_SEPARATE:
+        export, images = hoist_images(export)
+    pages = export.get("pawls_file_content")
+    if options.compact_pawls and isinstance(pages, list) and pages:
+        export = {**export, "pawls_file_content": compact_pawls_pages(export["pawls_file_content"])}  # type: ignore[typeddict-item]
+
+    # 5. Thumbnail (non-fatal).
     thumbnail: Optional[tuple[bytes, str]] = None
     if options.thumbnail:
-        thumbnail = _render_thumbnail(document, options, warnings, notify, timings)
+        thumbnail = _render_thumbnail(
+            document, options, warnings, notify, timings, diagnostics, used
+        )
 
     return Extraction(
         export=export,
@@ -193,9 +283,23 @@ def run_pipeline(
         converted_pdf=converted_pdf,
         enrichers_applied=applied,
         thumbnail=thumbnail,
+        images=images,
+        diagnostics=diagnostics,
+        provenance=_provenance(used, options, applied, warnings),
         warnings=warnings,
         timings=timings,
     )
+
+
+def _provenance(
+    used: UsedComponents, options: PipelineOptions, applied: list[str], warnings: list[str]
+) -> Optional[Provenance]:
+    try:
+        return build_provenance(used, options.parser_kwargs, applied)
+    except Exception as e:  # e.g. a plugin whose settings do not serialize
+        logger.warning("Could not build provenance", exc_info=True)
+        warnings.append(f"Provenance unavailable: {e}")
+        return None
 
 
 def extract(
@@ -213,6 +317,8 @@ def _render_thumbnail(
     warnings: list[str],
     notify: ProgressCallback,
     timings: dict[str, float],
+    diagnostics: Optional[list[Diagnostic]] = None,
+    used: Optional[UsedComponents] = None,
 ) -> Optional[tuple[bytes, str]]:
     name = options.thumbnailer
     if name is None:
@@ -223,6 +329,7 @@ def _render_thumbnail(
         return None
     notify("thumbnailing", {"thumbnailer": name})
     started = time.monotonic()
+    thumbnailer = None
     try:
         thumbnailer = _instantiate(ComponentKind.THUMBNAILER, name, options)
         if not isinstance(thumbnailer, BaseThumbnailGenerator):  # pragma: no cover
@@ -230,11 +337,15 @@ def _render_thumbnail(
         result = thumbnailer.generate_thumbnail(document)
         if result is None:
             warnings.append(f"Thumbnailer '{name}' produced no image")
+        elif used is not None:
+            used["thumbnailer"] = (name, thumbnailer)
         return result
     except Exception as e:
         message = f"Thumbnailer '{name}' failed; skipped: {e}"
         logger.warning(message, exc_info=True)
         warnings.append(message)
+        _partial(name, message, diagnostics)
         return None
     finally:
+        _collect(thumbnailer, name, diagnostics)
         timings["thumbnail"] = time.monotonic() - started

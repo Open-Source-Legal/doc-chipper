@@ -83,6 +83,31 @@ class PipelineSetting:
         pass
 
 
+def service_image_digest_setting(env_var: str) -> Any:
+    """A ``service_image_digest`` Settings field for a service-backed component.
+
+    The deployment records which image of the remote service (Docling,
+    Docxodus, ...) it runs, e.g. ``sha256:…``; the value is reported in
+    ``Extraction.provenance.service_images``. Requests may never set it (see
+    ``gremlins.policy.DEPLOYMENT_SETTINGS``)::
+
+        service_image_digest: str = service_image_digest_setting("DOCLING_SERVICE_IMAGE_DIGEST")
+    """
+    return dataclasses.field(
+        default="",
+        metadata={
+            "pipeline_setting": PipelineSetting(
+                setting_type=SettingType.OPTIONAL,
+                description=(
+                    "Image digest of the deployed service, recorded in provenance "
+                    "(set by the deployment, never per request)"
+                ),
+                env_var=env_var,
+            )
+        },
+    )
+
+
 class ConfigurationError(Exception):
     """Raised when a component has invalid or missing configuration."""
 

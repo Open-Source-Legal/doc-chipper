@@ -7,6 +7,8 @@ subscribe::
     GET    /v1/jobs/{id}                 status + metadata
     GET    /v1/jobs/{id}/result          OpenContractDocExport JSON (when succeeded)
     GET    /v1/jobs/{id}/thumbnail       thumbnail image (when requested + succeeded)
+    GET    /v1/jobs/{id}/converted       the converter's PDF output (when a converter ran)
+    GET    /v1/jobs/{id}/images/{hash}   an out-of-line image (options.images = "separate")
     GET    /v1/jobs/{id}/events          Server-Sent Events stream (resumable via Last-Event-ID)
     DELETE /v1/jobs/{id}                 cancel / delete
     GET    /v1/components                registered parsers, converters, enrichers, thumbnailers
@@ -51,7 +53,15 @@ from gremlins.service.security import (
     new_access_key,
     new_job_id,
 )
-from gremlins.service.store import BLOB_INPUT, BLOB_RESULT, BLOB_THUMBNAIL, JobStore, build_store
+from gremlins.service.store import (
+    BLOB_CONVERTED,
+    BLOB_INPUT,
+    BLOB_RESULT,
+    BLOB_THUMBNAIL,
+    JobStore,
+    build_store,
+    image_blob,
+)
 from gremlins.service.worker import Worker
 
 logger = logging.getLogger(__name__)
@@ -136,6 +146,7 @@ def create_app(
             "self": base,
             "result": f"{base}/result",
             "thumbnail": f"{base}/thumbnail",
+            "converted": f"{base}/converted",
             "events": f"{base}/events",
         }
 
@@ -250,6 +261,30 @@ def create_app(
         media_type = _THUMBNAIL_MEDIA_TYPES.get(
             (record.thumbnail_extension or "").lower(), "application/octet-stream"
         )
+        return Response(content=image, media_type=media_type)
+
+    @app.get("/v1/jobs/{job_id}/converted")
+    def get_converted(record: JobRecord = Depends(authorized_job)) -> Response:
+        if record.status != JobStatus.SUCCEEDED:
+            return _not_ready(record)
+        if not record.has_converted:
+            raise HTTPException(status_code=404, detail="No converted PDF for this job")
+        pdf = store.get_blob(record.job_id, BLOB_CONVERTED)
+        if pdf is None:
+            raise HTTPException(status_code=410, detail="Converted PDF expired")
+        return Response(content=pdf, media_type="application/pdf")
+
+    @app.get("/v1/jobs/{job_id}/images/{content_hash}")
+    def get_image(content_hash: str, record: JobRecord = Depends(authorized_job)) -> Response:
+        if record.status != JobStatus.SUCCEEDED:
+            return _not_ready(record)
+        image_format = record.images.get(content_hash)
+        if image_format is None:
+            raise HTTPException(status_code=404, detail="No such image for this job")
+        image = store.get_blob(record.job_id, image_blob(content_hash))
+        if image is None:
+            raise HTTPException(status_code=410, detail="Image expired")
+        media_type = _THUMBNAIL_MEDIA_TYPES.get(image_format.lower(), "application/octet-stream")
         return Response(content=image, media_type=media_type)
 
     @app.get("/v1/jobs/{job_id}/events")

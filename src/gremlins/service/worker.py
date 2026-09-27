@@ -31,7 +31,14 @@ from gremlins.pipeline import run_pipeline
 from gremlins.service import webhooks
 from gremlins.service.config import ServiceSettings
 from gremlins.service.models import JobError, JobRecord, JobStatus
-from gremlins.service.store import BLOB_INPUT, BLOB_RESULT, BLOB_THUMBNAIL, JobStore
+from gremlins.service.store import (
+    BLOB_CONVERTED,
+    BLOB_INPUT,
+    BLOB_RESULT,
+    BLOB_THUMBNAIL,
+    JobStore,
+    image_blob,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -189,6 +196,10 @@ class Worker:
         self.store.put_blob(job_id, BLOB_RESULT, payload)
         if result.thumbnail:
             self.store.put_blob(job_id, BLOB_THUMBNAIL, result.thumbnail[0])
+        if result.converted_pdf is not None:
+            self.store.put_blob(job_id, BLOB_CONVERTED, result.converted_pdf)
+        for content_hash, image in result.images.items():
+            self.store.put_blob(job_id, image_blob(content_hash), image.data)
         self.store.delete_blob(job_id, BLOB_INPUT)
         updated = self.store.update_job(
             job_id,
@@ -204,6 +215,10 @@ class Worker:
             result_bytes=len(payload),
             has_thumbnail=result.thumbnail is not None,
             thumbnail_extension=result.thumbnail[1] if result.thumbnail else None,
+            has_converted=result.converted_pdf is not None,
+            images={h: image.format for h, image in result.images.items()},
+            diagnostics=[d.to_dict() for d in result.diagnostics],
+            provenance=result.provenance.to_dict() if result.provenance else None,
         )
         self.store.append_event(
             job_id,
@@ -215,8 +230,9 @@ class Worker:
             webhooks.deliver(updated, self.settings)
 
     def _handle_failure(self, record: JobRecord, exc: Exception) -> None:
-        transient, _code = classify_error(exc)
-        error = JobError(message=str(exc), transient=transient, type=type(exc).__name__)
+        transient, code = classify_error(exc)
+        error = JobError(message=str(exc), transient=transient, type=type(exc).__name__, code=code)
+        diagnostics = [d.to_dict() for d in getattr(exc, "diagnostics", None) or []]
         logger.warning(
             "Job %s attempt %d failed (%s transient=%s): %s",
             record.job_id,
@@ -230,7 +246,13 @@ class Worker:
             return
         if transient and record.attempts < self.settings.max_attempts:
             delay = self.settings.retry_backoff_seconds * (2 ** (record.attempts - 1))
-            self.store.update_job(record.job_id, status=JobStatus.QUEUED, error=error, stage=None)
+            self.store.update_job(
+                record.job_id,
+                status=JobStatus.QUEUED,
+                error=error,
+                stage=None,
+                diagnostics=diagnostics,
+            )
             self.store.append_event(
                 record.job_id,
                 "status",
@@ -239,9 +261,11 @@ class Worker:
             )
             self.store.enqueue(record.job_id, delay_seconds=delay)
             return
-        self._fail(record, error)
+        self._fail(record, error, diagnostics)
 
-    def _fail(self, record: JobRecord, error: JobError) -> None:
+    def _fail(
+        self, record: JobRecord, error: JobError, diagnostics: Optional[list[dict]] = None
+    ) -> None:
         self.store.delete_blob(record.job_id, BLOB_INPUT)
         updated = self.store.update_job(
             record.job_id,
@@ -249,6 +273,7 @@ class Worker:
             error=error,
             finished_at=time.time(),
             stage=None,
+            diagnostics=diagnostics or [],
         )
         self.store.append_event(
             record.job_id, "status", JobStatus.FAILED, {"error": error.model_dump()}

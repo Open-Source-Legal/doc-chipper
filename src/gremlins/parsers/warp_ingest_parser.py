@@ -44,6 +44,7 @@ from gremlins.core.parser import BaseParser
 from gremlins.core.settings_schema import (
     PipelineSetting,
     SettingType,
+    service_image_digest_setting,
 )
 from gremlins.types.dicts import OpenContractDocExport
 from gremlins.utils.cloud import maybe_add_cloud_run_auth
@@ -92,6 +93,7 @@ class WarpIngestParser(BaseParser):
                 )
             },
         )
+        service_image_digest: str = service_image_digest_setting("WARP_INGEST_SERVICE_IMAGE_DIGEST")
         api_key: str = field(
             default="",
             metadata={

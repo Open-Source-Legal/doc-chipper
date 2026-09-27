@@ -78,9 +78,11 @@ gremlins parse contract.txt --settings '{"text": {"chunkers": [{"name": "paragra
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | `POST` | `/v1/jobs` | API key (if configured) | Submit a document. Returns `job_id`, `access_key` (shown once), links. |
-| `GET` | `/v1/jobs/{id}` | access key | Status, stage, attempts, error, timings, parser used, warnings. |
+| `GET` | `/v1/jobs/{id}` | access key | Status, stage, attempts, error (with `code`), timings, parser used, warnings, `diagnostics`, `provenance`. |
 | `GET` | `/v1/jobs/{id}/result` | access key | The `OpenContractDocExport`. `409` until the job succeeds. |
 | `GET` | `/v1/jobs/{id}/thumbnail` | access key | Thumbnail image, if `thumbnail: true` was requested. |
+| `GET` | `/v1/jobs/{id}/converted` | access key | The converter's PDF output, when a converter ran (`has_converted`). |
+| `GET` | `/v1/jobs/{id}/images/{hash}` | access key | An out-of-line image (`images: "separate"`); the job's `images` lists the hashes. |
 | `GET` | `/v1/jobs/{id}/events` | access key | SSE stream. Replays history, then live events; ends on a terminal status. Resume with `Last-Event-ID`. |
 | `DELETE` | `/v1/jobs/{id}` | access key | Cancel a queued/running job, or delete a finished one. |
 | `GET` | `/v1/components` | — | Registered components, their settings schemas and routing defaults. |
@@ -104,11 +106,22 @@ Interactive OpenAPI docs are served at `/docs`.
   "enrichers": ["pdf_outline"],
   "thumbnail": true,
   "settings": {"docling": {"force_ocr": true}},
-  "parser_kwargs": {}
+  "parser_kwargs": {},
+  "images": "inline",
+  "compact_pawls": false,
+  "token_offsets": false
 }
 ```
 
-Every field is optional. Without `parser`, the document routes by file type
+Every field is optional. The last three choose the output shape. The
+defaults give the classic export.
+
+- `images: "separate"` moves extracted images out of the PAWLs tokens. Each
+  token then carries `image_path: "gremlins-image:<content_hash>"`; fetch the
+  bytes from `/images/{hash}`.
+- `compact_pawls` emits compact v2 PAWLs.
+- `token_offsets` adds `char_start`/`char_end` into `content` to each text
+  token. Without `parser`, the document routes by file type
 (`pdf→docling`, `docx→docxodus`, `txt→text`, `md→markdown`; override with
 `GREMLINS_DEFAULT_PARSERS`).
 
@@ -130,6 +143,17 @@ or link-local addresses are refused, both at submit and at delivery.
 connection errors) are retried with exponential backoff up to
 `GREMLINS_MAX_ATTEMPTS`. Permanent failures (corrupt file, unsupported format,
 4xx) fail immediately. `error.transient` in the status says which kind it was.
+`error.code` says why, when known: `encrypted` (password-protected PDF),
+`corrupt`, or `unsupported`.
+
+**Diagnostics and provenance.** `diagnostics` lists coded observations, such
+as `{"code": "partial", "detail": "Enricher 'pdf_outline' failed; …"}`. It is
+kept for failed jobs too. `provenance` records the Gremlins version, each
+component used and a `settings_hash`. The hash covers the resolved settings,
+excluding secrets and endpoint fields, so it serves as a stage version.
+`service_images` records the parser services' image digests when the
+deployment sets `*_SERVICE_IMAGE_DIGEST` (for example
+`DOCLING_SERVICE_IMAGE_DIGEST`).
 
 ### Python client
 
@@ -160,6 +184,13 @@ export = get_parser("docling", {"service_url": "http://localhost:5001/parse/"}).
 result = run_pipeline(doc, PipelineOptions(enrichers=["pdf_outline"], thumbnail=True))
 result.export, result.thumbnail, result.warnings, result.timings
 result.converted_pdf  # the converter's PDF output, when a converter ran
+result.diagnostics, result.provenance
+
+# Extractor-style output: images out of line, compact PAWLs, token offsets.
+result = run_pipeline(
+    doc, PipelineOptions(images="separate", compact_pawls=True, token_offsets=True)
+)
+result.images  # {content_hash: ImageOutput(data, format)}
 ```
 
 `run_pipeline` (also exposed as `gremlins.extract`) returns a

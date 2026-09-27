@@ -25,6 +25,30 @@ keep OpenContracts' persistence unchanged:
 
 Transient/permanent semantics carry across: a failed job's
 `error.transient` maps to `DocumentParsingError(is_transient=...)`.
+`error.code` (`encrypted`, `corrupt`, `unsupported`) and the job's
+`diagnostics` can be surfaced to users as they are.
+
+## Optional output shapes
+
+The service defaults produce exactly the export OpenContracts has always
+imported. Three job options change it, and all three are safe to enable:
+
+- **`compact_pawls: true`**: `pawls_file_content` arrives in compact v2 form.
+  OpenContracts' readers go through `expand_pawls_pages`, which accepts both
+  forms. Compact pages may carry an `"o"` offsets array, which older readers
+  ignore.
+- **`token_offsets: true`**: tokens gain `char_start`/`char_end`. These are
+  `NotRequired` fields on `PawlsTokenPythonType`; OpenContracts ignores them.
+- **`images: "separate"`**: image tokens carry
+  `image_path: "gremlins-image:<content_hash>"` instead of `base64_data`.
+  - Fetch each image from `GET /v1/jobs/{id}/images/{content_hash}` and
+    either store it where OpenContracts' image loader looks, or re-inline it
+    (`gremlins.images.inline_images`) before `save_parsed_data`.
+  - Leave this option off if OpenContracts should keep receiving inline
+    images.
+
+Diagnostics and provenance live on the job, not inside the export, so the
+import contract is unchanged.
 
 ## Differences from the in-tree pipeline
 

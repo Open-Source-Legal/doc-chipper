@@ -11,7 +11,7 @@ Redis layout (``<p>`` is the key prefix; every job key carries the job TTL)::
     <p>:job:<id>            JSON JobRecord
     <p>:job:<id>:events     list of JSON JobEvent
     <p>:job:<id>:seq        event id counter
-    <p>:blob:<id>:<name>    raw bytes (input, result, thumbnail)
+    <p>:blob:<id>:<name>    raw bytes (input, result, thumbnail, converted, image:<hash>)
     <p>:queue               list of runnable job ids
     <p>:processing          list of claimed job ids
     <p>:lease:<id>          worker lease (expires if the worker dies)
@@ -31,7 +31,13 @@ from gremlins.service.models import JobEvent, JobRecord, JobStatus
 BLOB_INPUT = "input"
 BLOB_RESULT = "result"
 BLOB_THUMBNAIL = "thumbnail"
-_BLOB_NAMES = (BLOB_INPUT, BLOB_RESULT, BLOB_THUMBNAIL)
+BLOB_CONVERTED = "converted"
+_BLOB_NAMES = (BLOB_INPUT, BLOB_RESULT, BLOB_THUMBNAIL, BLOB_CONVERTED)
+
+
+def image_blob(content_hash: str) -> str:
+    """Blob name of an out-of-line image; the job record lists the hashes."""
+    return f"image:{content_hash}"
 
 
 class JobStore(ABC):
@@ -127,8 +133,8 @@ class MemoryJobStore(JobStore):
     def _purge(self, job_id: str) -> None:
         self._jobs.pop(job_id, None)
         self._events.pop(job_id, None)
-        for name in _BLOB_NAMES:
-            self._blobs.pop((job_id, name), None)
+        for key in [key for key in self._blobs if key[0] == job_id]:
+            del self._blobs[key]
 
     def save_job(self, record: JobRecord) -> None:
         with self._lock:
@@ -290,8 +296,11 @@ class RedisJobStore(JobStore):
         return JobRecord.model_validate_json(raw) if raw else None
 
     def delete_job(self, job_id: str) -> None:
+        record = self.get_job(job_id)
         keys = [self._job(job_id), self._events_key(job_id), self._seq(job_id)]
         keys += [self._blob(job_id, name) for name in _BLOB_NAMES]
+        if record is not None:
+            keys += [self._blob(job_id, image_blob(h)) for h in record.images]
         self._redis.delete(*keys)
 
     def put_blob(self, job_id: str, name: str, data: bytes) -> None:

@@ -57,7 +57,7 @@ def test_webhook_signed_and_carries_no_secrets(monkeypatch):
         "status": "failed",
         "document_id": "",
         "finished_at": body["finished_at"],
-        "error": {"message": "boom", "transient": False, "type": "Error"},
+        "error": {"message": "boom", "transient": False, "type": "Error", "code": None},
     }
     timestamp = call["headers"]["X-Gremlins-Timestamp"]
     assert call["headers"]["X-Gremlins-Signature"] == sign_payload(
@@ -127,3 +127,25 @@ def test_client_raises_on_failed_job(live_client):
 
 def test_client_components(live_client):
     assert "parsers" in live_client.components()
+
+
+def test_client_output_shape_options_and_artifact_endpoints(live_client):
+    job = live_client.submit(
+        b"Alpha.\n\nBeta.",
+        filename="a.txt",
+        settings=PARAGRAPH_TEXT_SETTINGS,
+        images="separate",
+        compact_pawls=True,
+        token_offsets=True,
+    )
+    live_client.wait(job, timeout=10, poll_interval=0.05)
+    options = live_client.status(job)["options"]
+    assert (options["images"], options["compact_pawls"], options["token_offsets"]) == (
+        "separate",
+        True,
+        True,
+    )
+    for fetch in (lambda: live_client.converted(job), lambda: live_client.image(job, "nope")):
+        with pytest.raises(httpx.HTTPStatusError) as excinfo:
+            fetch()
+        assert excinfo.value.response.status_code == 404

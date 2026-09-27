@@ -21,6 +21,7 @@ from gremlins.core.file_types import FileTypeEnum
 from gremlins.core.settings_schema import (
     PipelineSetting,
     SettingType,
+    service_image_digest_setting,
 )
 from gremlins.types.dicts import (
     BoundingBoxPythonType,
@@ -96,6 +97,7 @@ class DoclingParser(BaseChunkedParser):
                 )
             },
         )
+        service_image_digest: str = service_image_digest_setting("DOCLING_SERVICE_IMAGE_DIGEST")
         request_timeout: int = field(
             default=DOCLING_PARSER_REQUEST_TIMEOUT_SECONDS,
             metadata={

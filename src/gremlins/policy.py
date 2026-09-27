@@ -19,6 +19,9 @@ POLICIES = ("safe", "all", "none")
 
 # Setting names containing these redirect a component's network traffic.
 NETWORK_SETTING_MARKERS = ("url", "host", "endpoint", "base_uri", "address")
+# Settings only the deployment may set: they are recorded as provenance, so a
+# request must not be able to relabel its output.
+DEPLOYMENT_SETTINGS = frozenset({"service_image_digest"})
 
 
 class SettingsRejected(ValueError):
@@ -105,3 +108,5 @@ def check_settings(
                 raise SettingsRejected(f"'{component}.{name}' is a secret setting")
             if is_network_setting(name):
                 raise SettingsRejected(f"'{component}.{name}' changes where the service connects")
+            if name in DEPLOYMENT_SETTINGS:
+                raise SettingsRejected(f"'{component}.{name}' is fixed by the deployment")

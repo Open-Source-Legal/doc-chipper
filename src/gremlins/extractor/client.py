@@ -24,9 +24,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, BinaryIO, Optional
 
-from gremlins.extractor.protocol import Frame, Part, ProtocolError, read_frame, write_frame
-
-IMAGE_PART_PREFIX = "image:"
+from gremlins.extractor.protocol import (
+    IMAGE_PART_PREFIX,
+    Frame,
+    Part,
+    ProtocolError,
+    read_frame,
+    write_frame,
+)
 
 
 class ExtractorError(Exception):

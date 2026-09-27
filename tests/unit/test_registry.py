@@ -52,7 +52,12 @@ def test_every_builtin_loads_as_its_kind(kind):
 def test_describe_includes_schema_and_types():
     info = list_components(ComponentKind.CONVERTER)["gotenberg"].describe()
     assert info["class_path"] == "gremlins.converters.gotenberg_converter.GotenbergFileConverter"
-    assert set(info["settings_schema"]) == {"service_url", "request_timeout", "convert_extensions"}
+    assert set(info["settings_schema"]) == {
+        "service_url",
+        "request_timeout",
+        "convert_extensions",
+        "service_image_digest",
+    }
     assert "doc" in info["supported_extensions"]
 
 

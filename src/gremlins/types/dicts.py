@@ -112,6 +112,11 @@ class PawlsTokenPythonType(TypedDict):
     original_height: NotRequired[int]  # Original image height in pixels
     image_type: NotRequired[str]  # "embedded" or "cropped"
 
+    # Character offsets of a text token into the export's ``content``
+    # (Gremlins addition; OpenContracts ignores them).
+    char_start: NotRequired[int]
+    char_end: NotRequired[int]
+
 
 class PawlsPagePythonType(TypedDict):
     """

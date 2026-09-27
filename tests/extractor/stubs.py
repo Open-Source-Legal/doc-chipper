@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import sys
 import tempfile
@@ -72,6 +74,46 @@ class FlakyParser(BaseParser):
         raise DocumentParsingError("upstream 503", is_transient=True)
 
 
+PNG = b"\x89PNG-image-bytes"
+
+
+class ImageParser(BaseParser):
+    """A PDF-style export with text tokens and one inline image; reports a diagnostic."""
+
+    supported_file_types: ClassVar[list[FileTypeEnum]] = []
+
+    def _parse_document_impl(self, document, **all_kwargs):
+        self.report("ocr_low_confidence", "low OCR confidence", page=0)
+        image = {
+            "x": 0,
+            "y": 0,
+            "width": 9,
+            "height": 9,
+            "text": "",
+            "is_image": True,
+            "format": "png",
+            "content_hash": hashlib.sha256(PNG).hexdigest(),
+            "base64_data": base64.b64encode(PNG).decode(),
+        }
+        page = {
+            "page": {"width": 612, "height": 792, "index": 0},
+            "tokens": [
+                {"x": 1, "y": 1, "width": 5, "height": 5, "text": "Hello"},
+                {"x": 7, "y": 1, "width": 5, "height": 5, "text": "world"},
+                image,
+            ],
+        }
+        return _export("Hello world", pawls_file_content=[page])
+
+
+class ReportThenFailParser(BaseParser):
+    supported_file_types: ClassVar[list[FileTypeEnum]] = []
+
+    def _parse_document_impl(self, document, **all_kwargs):
+        self.report("partial", "page 2 unreadable", page=1)
+        raise DocumentParsingError("gave up", is_transient=False, code="corrupt")
+
+
 class PdfConverter(BaseFileConverter):
     supported_extensions: ClassVar[list[str]] = ["doc"]
 
@@ -91,6 +133,8 @@ STUBS: dict[ComponentKind, dict[str, str]] = {
         "tempfile": f"{__name__}:TempFileParser",
         "encrypted": f"{__name__}:EncryptedParser",
         "flaky": f"{__name__}:FlakyParser",
+        "images": f"{__name__}:ImageParser",
+        "reportfail": f"{__name__}:ReportThenFailParser",
     },
     ComponentKind.CONVERTER: {"stubpdf": f"{__name__}:PdfConverter"},
     ComponentKind.THUMBNAILER: {"stubpng": f"{__name__}:PngThumbnailer"},

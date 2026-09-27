@@ -76,6 +76,23 @@ class PipelineComponentBase(ABC):
         self._environ: Mapping[str, str] = os.environ if environ is None else environ
         self._component_settings_cache: Optional[dict[str, Any]] = None
         self._settings: Optional[Any] = self._load_settings(strict=False)
+        # Coded observations for this run (see report()). The pipeline builds
+        # a fresh instance per run, so instance state is per document.
+        self.diagnostics: list[Any] = []
+
+    def report(self, code: str, detail: str, page: Optional[int] = None) -> None:
+        """Record a coded diagnostic about the current document.
+
+        ``code`` is a :data:`gremlins.extraction.DiagnosticCode` (e.g.
+        ``"ocr_low_confidence"``). The pipeline collects these into
+        ``Extraction.diagnostics`` after the component's stage, tagged with
+        the component's name. Safe to call from worker threads.
+        """
+        from gremlins.extraction import DIAGNOSTIC_CODES, Diagnostic
+
+        if code not in DIAGNOSTIC_CODES:
+            logger.warning("%s reported unknown diagnostic code %r", self._full_class_path, code)
+        self.diagnostics.append(Diagnostic(code=code, detail=detail, page=page))  # type: ignore[arg-type]
 
     @classmethod
     def class_path(cls) -> str:

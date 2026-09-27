@@ -82,8 +82,16 @@ class GremlinsClient:
         callback_url: Optional[str] = None,
         title: str = "",
         document_id: str = "",
+        images: Optional[str] = None,
+        compact_pawls: Optional[bool] = None,
+        token_offsets: Optional[bool] = None,
     ) -> JobHandle:
-        """Upload a document (path or bytes) and queue it for parsing."""
+        """Upload a document (path or bytes) and queue it for parsing.
+
+        ``images="separate"``, ``compact_pawls`` and ``token_offsets`` opt in
+        to the extractor-style output shape; the service defaults keep the
+        classic export.
+        """
         if isinstance(file, (bytes, bytearray)):
             data = bytes(file)
             name = filename or "document"
@@ -98,6 +106,13 @@ class GremlinsClient:
             "thumbnail": thumbnail,
             "settings": settings or {},
         }
+        for option, value in (
+            ("images", images),
+            ("compact_pawls", compact_pawls),
+            ("token_offsets", token_offsets),
+        ):
+            if value is not None:
+                options[option] = value
         form: dict[str, str] = {
             "options": json.dumps(options),
             "title": title,
@@ -127,6 +142,22 @@ class GremlinsClient:
     def thumbnail(self, job: JobHandle) -> bytes:
         response = self._http.get(
             f"/v1/jobs/{job.job_id}/thumbnail", headers=self._key_headers(job)
+        )
+        response.raise_for_status()
+        return response.content
+
+    def converted(self, job: JobHandle) -> bytes:
+        """The converter's PDF output (404 when no converter ran)."""
+        response = self._http.get(
+            f"/v1/jobs/{job.job_id}/converted", headers=self._key_headers(job)
+        )
+        response.raise_for_status()
+        return response.content
+
+    def image(self, job: JobHandle, content_hash: str) -> bytes:
+        """An out-of-line image referenced as ``gremlins-image:<content_hash>``."""
+        response = self._http.get(
+            f"/v1/jobs/{job.job_id}/images/{content_hash}", headers=self._key_headers(job)
         )
         response.raise_for_status()
         return response.content

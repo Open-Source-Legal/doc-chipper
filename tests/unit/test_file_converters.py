@@ -200,7 +200,13 @@ class TestGotenbergFileConverter:
 
     def test_settings_schema_fields(self):
         schema = GotenbergFileConverter.get_settings_schema()
-        assert set(schema) == {"service_url", "request_timeout", "convert_extensions"}
+        assert set(schema) == {
+            "service_url",
+            "request_timeout",
+            "convert_extensions",
+            "service_image_digest",
+        }
+        assert schema["service_image_digest"]["env_var"] == "GOTENBERG_SERVICE_IMAGE_DIGEST"
         assert schema["service_url"]["env_var"] == "GOTENBERG_SERVICE_URL"
         assert schema["request_timeout"]["env_var"] == "GOTENBERG_CONVERTER_TIMEOUT"
 
