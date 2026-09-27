@@ -34,8 +34,10 @@ LlamaParse. `tests/unit/test_core_boundary.py` enforces this.
   - The directory is removed *before* the response is written.
   - If removal fails, the process answers with a `TempCleanupError` and exits 1.
   - A process killed with SIGKILL can't clean up. At startup, each extractor
-    removes `gremlins-req-<pid>-*` dirs whose process no longer exists, so a
-    pool can share one tmpfs.
+    removes `gremlins-req-*` dirs whose lock nobody holds.
+    - Each live request holds an exclusive `flock` on its dir, so ownership
+      holds across containers and PID namespaces.
+    - A pool can therefore share one tmpfs. POSIX only.
 - **`--require-tmpfs`.** The process refuses to start (exit 2) unless the
   temp dir is on `tmpfs` or `ramfs`, as read from `/proc/mounts`. Use it in
   production. Without the flag, a disk-backed temp dir only logs a warning.

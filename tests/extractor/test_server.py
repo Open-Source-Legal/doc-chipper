@@ -307,22 +307,56 @@ def test_oversized_declared_part_is_a_protocol_error(run_extractor):
     assert running.finished()
 
 
-def test_orphaned_request_dirs_of_dead_processes_are_swept(base_tmpdir):
+def test_orphaned_request_dirs_are_swept_but_locked_ones_kept(base_tmpdir):
     import subprocess
     import sys
+    import time
 
-    from gremlins.extractor.server import Extractor
+    from gremlins.extractor.server import LOCK_FILE, Extractor
 
-    dead = subprocess.run(
-        [sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True
-    ).stdout.strip()
-    orphan = base_tmpdir / f"gremlins-req-{dead}-abc"
+    # Left by a SIGKILLed process: lock file present, nobody holds it.
+    orphan = base_tmpdir / "gremlins-req-dead"
     orphan.mkdir()
+    (orphan / LOCK_FILE).touch()
     (orphan / "plaintext.txt").write_text("secret")
-    alive = base_tmpdir / f"gremlins-req-{os.getppid()}-def"
-    alive.mkdir()
-    unrelated = base_tmpdir / "keep-me"
-    unrelated.mkdir()
-    Extractor(ExtractorConfig(), tmpdir=str(base_tmpdir))
-    assert not orphan.exists()
-    assert alive.exists() and unrelated.exists()
+    # A crash before the lock existed, long ago.
+    old = base_tmpdir / "gremlins-req-old"
+    old.mkdir()
+    os.utime(old, (time.time() - 3600, time.time() - 3600))
+    # Just created by a sibling that is about to lock it.
+    fresh = base_tmpdir / "gremlins-req-fresh"
+    fresh.mkdir()
+    # In use by a live sibling process (another PID namespace would look the same).
+    busy = base_tmpdir / "gremlins-req-busy"
+    busy.mkdir()
+    (busy / LOCK_FILE).touch()
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDONLY); "
+            "fcntl.flock(fd, fcntl.LOCK_EX); print('locked', flush=True); sys.stdin.read()",
+            str(busy / LOCK_FILE),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout.readline().strip() == "locked"
+        unrelated = base_tmpdir / "keep-me"
+        unrelated.mkdir()
+        Extractor(ExtractorConfig(), tmpdir=str(base_tmpdir))
+        assert not orphan.exists() and not old.exists()
+        assert busy.exists() and fresh.exists() and unrelated.exists()
+    finally:
+        holder.stdin.close()
+        holder.wait(5)
+
+
+def test_request_dir_is_locked_while_in_use(base_tmpdir):
+    from gremlins.extractor.server import _in_use, request_tempdir
+
+    with request_tempdir(str(base_tmpdir)) as path:
+        assert _in_use(path)
+    assert not os.path.exists(path)

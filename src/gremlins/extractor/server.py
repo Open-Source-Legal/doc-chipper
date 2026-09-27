@@ -36,10 +36,10 @@ What "stateless" means here:
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
-import re
 import shutil
 import tempfile
 import time
@@ -70,7 +70,8 @@ logger = logging.getLogger(__name__)
 
 TMPDIR_ENV = "GREMLINS_TMPDIR"
 REQUEST_DIR_PREFIX = "gremlins-req-"
-_REQUEST_DIR = re.compile(rf"{REQUEST_DIR_PREFIX}(\d+)-")
+LOCK_FILE = ".gremlins-lock"
+_UNLOCKED_GRACE_SECONDS = 60
 MEMORY_FILESYSTEMS = frozenset({"tmpfs", "ramfs"})
 _TEMP_ENV_VARS = ("TMPDIR", "TEMP", "TMP")
 _MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
@@ -185,9 +186,13 @@ def request_tempdir(base: str) -> Iterator[str]:
     """A fresh temp dir, set as the process temp dir, removed on exit.
 
     Requests are sequential, so rebinding the process-wide ``tempfile.tempdir``
-    (and ``TMPDIR`` for child processes) is safe.
+    (and ``TMPDIR`` for child processes) is safe. The dir holds an exclusive
+    ``flock`` on its lock file for its lifetime, which tells a sibling
+    extractor's :func:`sweep_orphaned_request_dirs` that it is in use.
     """
-    path = tempfile.mkdtemp(prefix=f"{REQUEST_DIR_PREFIX}{os.getpid()}-", dir=base)
+    path = tempfile.mkdtemp(prefix=REQUEST_DIR_PREFIX, dir=base)
+    lock_fd = os.open(os.path.join(path, LOCK_FILE), os.O_CREAT | os.O_WRONLY, 0o600)
+    fcntl.flock(lock_fd, fcntl.LOCK_EX)
     saved_tempdir = tempfile.tempdir
     saved_env = {name: os.environ.get(name) for name in _TEMP_ENV_VARS}
     tempfile.tempdir = path
@@ -202,37 +207,53 @@ def request_tempdir(base: str) -> Iterator[str]:
                 os.environ.pop(name, None)
             else:
                 os.environ[name] = value
-        _remove_tree(path)
+        try:
+            _remove_tree(path)
+        finally:
+            os.close(lock_fd)
 
 
-def _pid_alive(pid: int) -> bool:
+def _in_use(path: str) -> bool:
+    """Whether a live process holds the request dir's lock."""
+    lock_path = os.path.join(path, LOCK_FILE)
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True  # exists, owned by someone else
-    return True
+        fd = os.open(lock_path, os.O_RDONLY)
+    except FileNotFoundError:
+        # No lock yet: either just created (lock follows immediately) or
+        # left by a crash; only the latter is old.
+        try:
+            age = time.time() - os.stat(path).st_mtime
+        except FileNotFoundError:
+            return True  # already gone
+        return age < _UNLOCKED_GRACE_SECONDS
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)  # closing releases a lock we took
+    return False
 
 
 def sweep_orphaned_request_dirs(base: str) -> list[str]:
-    """Remove request dirs left by extractor processes that no longer exist.
+    """Remove request dirs whose extractor process no longer exists.
 
     A process killed with SIGKILL (a caller's deadline, the OOM killer) never
     runs its cleanup, so its request dir, possibly holding plaintext copies of
-    the document, would otherwise outlive it on a shared tmpfs. Dirs of live
-    processes, including pool siblings sharing ``base``, are left alone.
+    the document, would otherwise outlive it on a shared tmpfs. Ownership is
+    decided by ``flock``, not by PID, so it holds across containers and PID
+    namespaces (every containerised extractor is PID 1). Dirs of live
+    processes, such as pool siblings sharing ``base``, are left alone.
     """
     removed = []
     for name in os.listdir(base):
-        match = _REQUEST_DIR.match(name)
         path = os.path.join(base, name)
-        if not match or not os.path.isdir(path) or os.path.islink(path):
+        if not name.startswith(REQUEST_DIR_PREFIX) or os.path.islink(path):
             continue
-        pid = int(match.group(1))
-        if pid == os.getpid() or not _pid_alive(pid):
-            shutil.rmtree(path, ignore_errors=True)
-            removed.append(path)
+        if not os.path.isdir(path) or _in_use(path):
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        removed.append(path)
     if removed:
         logger.warning("Removed %d orphaned request temp dir(s)", len(removed))
     return removed
