@@ -223,6 +223,39 @@ Opens an RFC 822 email: headers as the record, the message text as the document 
 | `max_children` | `GREMLINS_EMAIL_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
 | `max_total_bytes` | `GREMLINS_EMAIL_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
 
+### `mbox` — MBOX Expander
+
+`gremlins.expanders.mbox_expander.MboxExpander` · handles: mbox
+
+Returns each MBOX message as an RFC 822 child.
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `max_children` | `GREMLINS_MBOX_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `GREMLINS_MBOX_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+
+### `msg` — MSG Expander
+
+`gremlins.expanders.msg_expander.MsgExpander` · handles: msg
+
+Opens Outlook MSG emails and returns attachments as children. Requires [msg].
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `max_children` | `GREMLINS_MSG_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `GREMLINS_MSG_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+
+### `pst` — PST Expander
+
+`gremlins.expanders.pst_expander.PstExpander` · handles: pst
+
+Returns PST messages as RFC 822 children with folder paths. Requires [pst].
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `max_children` | `GREMLINS_PST_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `GREMLINS_PST_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+
 ### `zip` — ZIP Expander
 
 `gremlins.expanders.zip_expander.ZipExpander` · handles: zip

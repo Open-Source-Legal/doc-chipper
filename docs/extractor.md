@@ -105,7 +105,7 @@ with ExtractorClient.spawn(["--max-documents", "100"]) as client:
 | `converter` | string | `--default-converter` |
 | `enrichers` | list of strings | `[]` |
 | `thumbnail` / `thumbnailer` | bool / string | `false` / route by file type |
-| `expander` | string (`zip`, `email`, …) | none |
+| `expander` | string (`zip`, `email`, `mbox`, `msg`, `pst`) | none |
 | `settings` | `{component: {setting: value}}` | `{}` |
 | `parser_kwargs` | object | `{}` |
 | `images` | `"separate"` / `"inline"` | `"separate"` |

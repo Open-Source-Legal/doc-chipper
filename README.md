@@ -251,6 +251,9 @@ The wire protocol and its guarantees are in [docs/extractor.md](docs/extractor.m
 | enricher | `docx_hidden_content` | DOCX | Flags tracked changes, comments and hidden text: `hidden_content` diagnostic + `HAS_*` doc labels |
 | expander | `zip` | ZIP | Each member becomes a child document (size and count limits) |
 | expander | `email` | `.eml` (RFC 822) | Headers as the record, the text as the body, attachments and forwarded messages as children |
+| expander | `mbox` | MBOX | One intact RFC 822 message per child; stdlib only |
+| expander | `msg` | Outlook MSG | `os-legal-gremlins[msg]`; email metadata, text body and attachment children |
+| expander | `pst` | Outlook PST | `os-legal-gremlins[pst]` (native libpff); RFC 822 message children with folder paths |
 | thumbnailer | `pdf`, `docx`, `text` | first page / embedded thumbnail / rendered text | `gremlins[thumbnails]` |
 | stamper | `pdf` | PDF | XMP + Info entry as an incremental update; optional invisible text and visible `banner`/`diagonal` mark (an annotation) |
 | stamper | `docx` | DOCX | Custom XML part + custom document property |
@@ -269,6 +272,14 @@ so character offsets stay valid.
 describe the container, and `export` is its parsed body, if it has one. The
 caller extracts each child itself, which keeps recursion depth and fan-out
 under the caller's control. The job service does not run expanders yet.
+
+MBOX and PST records list `messages` with a `path` and either a `child`
+index or a `skipped` reason; PST also lists `folders`. Each child's
+`metadata.container_path` preserves its location. Expand returned `.eml`
+children with `email`; embedded MSG attachments remain `.msg` files.
+All expanders use `max_children` and `max_total_bytes` and report skipped
+members. Mailbox byte limits include serialized message headers and attachments.
+MSG and PST readers load only when used; installing `[pst]` may require a C compiler.
 
 **Stampers.** A stamper embeds a caller-created, caller-signed token in a file
 so a leaked copy can be traced to its export, and reads it back. Gremlins never

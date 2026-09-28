@@ -24,6 +24,8 @@ BLOCKED = [
     "pydantic_settings",
     "multipart",
     "python_multipart",
+    "extract_msg",
+    "pypff",
 ]
 
 CORE_MODULES = [
@@ -90,6 +92,7 @@ def test_core_and_components_import_without_service_dependencies():
     # Sanity: the probe really loaded the in-process built-ins.
     assert "parsers:text" in report["loaded"]
     assert "parsers:markdown" in report["loaded"]
+    assert {"expanders:msg", "expanders:pst"} <= set(report["loaded"])
 
 
 @pytest.mark.parametrize("module", ["gremlins.service.app", "fastapi"])
