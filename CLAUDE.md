@@ -63,6 +63,17 @@ API and workers are stateless; SSE replays the event log from `Last-Event-ID`. `
 
 `README.md` (components table, config table), `docs/components.md` (generated), `docs/writing-components.md` (plugin authoring), `docs/opencontracts-integration.md`, `docs/extractor.md` (extractor wire protocol).
 
+## Code and PR standards
+
+- **TDD.** Write a failing test first, then the code that makes it pass. Every PR ships tests for what it changes.
+- **Tests must be meaningful.** Each test must fail if the behavior it covers breaks. Don't write tests that pass vacuously or only restate the implementation. Don't duplicate coverage that an existing test or parametrization already provides; extend it instead.
+- **DRY and SOLID.** Reuse existing helpers and fixtures before writing new ones. Keep each class and function to one responsibility.
+- **Small diffs, terse code.** Change only what the task needs: no drive-by refactors, no speculative options. Keep code, comments, commit messages and PR text concise.
+- **Every PR description** is short, human-readable prose covering:
+  - **Why:** the problem or issue that prompted it.
+  - **What:** the change, in a few bullets.
+  - **Verification:** the tests added and the commands run, with their results.
+
 ## Git conventions
 
 - Never add AI attribution to commits, PRs or code: no `Co-Authored-By: Claude …` trailers, no "Generated with Claude Code", no "Authored by Claude" or equivalent.
