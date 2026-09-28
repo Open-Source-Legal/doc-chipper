@@ -27,6 +27,7 @@ from gremlins.core.exceptions import ComponentNotFoundError
 from gremlins.core.expander import BaseExpander
 from gremlins.core.file_converter import BaseFileConverter
 from gremlins.core.parser import BaseParser
+from gremlins.core.stamper import BaseStamper
 from gremlins.core.thumbnailer import BaseThumbnailGenerator
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ class ComponentKind(str, Enum):
     THUMBNAILER = "thumbnailers"
     ENRICHER = "enrichers"
     EXPANDER = "expanders"
+    STAMPER = "stampers"
 
     @property
     def entry_point_group(self) -> str:
@@ -54,6 +56,7 @@ _BASE_CLASSES: dict[ComponentKind, type[PipelineComponentBase]] = {
     ComponentKind.THUMBNAILER: BaseThumbnailGenerator,
     ComponentKind.ENRICHER: BaseEnricher,
     ComponentKind.EXPANDER: BaseExpander,
+    ComponentKind.STAMPER: BaseStamper,
 }
 
 
@@ -86,6 +89,9 @@ class ComponentInfo:
         extensions = getattr(cls, "supported_extensions", None)
         if extensions is not None:
             info["supported_extensions"] = list(extensions)
+        mime_types = getattr(cls, "supported_mime_types", None)
+        if mime_types is not None:
+            info["supported_mime_types"] = list(mime_types)
         return info
 
 

@@ -10,6 +10,7 @@ Every component is a subclass of one base in `gremlins.core`:
 | enricher | `core/enricher.py::BaseEnricher` | `_enrich_document_impl(document, export_data, **kw) -> OpenContractDocExport` | `enrich_document(document, export)` |
 | thumbnailer | `core/thumbnailer.py::BaseThumbnailGenerator` | `_generate_thumbnail_impl(txt_content, pdf_bytes, **kw) -> (bytes, ext) \| None` | `generate_thumbnail(document)` |
 | expander | `core/expander.py::BaseExpander` | `_expand_impl(document, **kw) -> Expansion(record, children, body)` | `expand(document)` |
+| stamper | `core/stamper.py::BaseStamper` | `_stamp_impl(document, token, **kw) -> bytes`, `_read_impl(document) -> str \| None` | `stamp(document, token, **kw)`, `read(document)` |
 
 `document` is a `core/document.py::DocumentInput` (bytes, filename,
 mime_type, title, description, document_id, metadata). Components must not

@@ -23,7 +23,8 @@ LlamaParse. `tests/unit/test_core_boundary.py` enforces this.
   - It keeps loaded code and models, such as spaCy pipelines.
   - It keeps nothing about documents between requests.
   - Run a pool of processes for concurrency.
-- **Recycling.** After `--max-documents N` extract requests, the process
+- **Recycling.** After `--max-documents N` `extract`, `stamp` or `read_stamp`
+  requests, the process
   finishes the current response and exits 0.
   - Failed extractions count toward N.
   - `hello` does not.
@@ -91,6 +92,8 @@ with ExtractorClient.spawn(["--max-documents", "100"]) as client:
 |---|---|---|
 | `hello` | none | none |
 | `extract` | `mime_type`, `filename?`, `title?`, `document_id?`, `options?` | `input` |
+| `stamp` | `mime_type`, `filename?`, `document_id?`, `token`, `stamper?`, `options?` | `input` |
+| `read_stamp` | `mime_type`, `filename?`, `stamper?` | `input` |
 | `shutdown` | none | none |
 
 `options` has the same shape as the service's job options. It is parsed by
@@ -182,6 +185,34 @@ It carries these parts:
     so identical output hashes the same in every trust zone.
   - `service_images` maps a component to its service's image digest, from
     `*_SERVICE_IMAGE_DIGEST` in the deployment. Requests cannot set it.
+
+`stamp` embeds `token` in the `input` file and returns it as an `output` part
+(same MIME type), with `{"ok": true, "stamper": "pdf"}`. `read_stamp` returns
+`{"ok": true, "stamper": "pdf", "token": "…"}`, or `"token": null` for an
+unstamped file.
+
+- **The token is opaque.** The caller creates and signs it; the extractor never
+  holds a key, so it cannot forge a stamp. It must be printable ASCII, at most
+  4096 characters.
+- **`stamper`** defaults to the registered stamper for `mime_type` (`pdf`,
+  `docx`, `image`). Dotted class paths are refused.
+- **`options`** are the stamper's settings (see
+  [components.md](components.md#stampers)), for example
+  `{"visible_mark": "banner", "visible_text": "Produced to Acme LLP"}` or
+  `{"invisible_text": true}` for PDF. Unknown options are rejected.
+- **Stamps never change content.** Text, token positions and structure stay
+  the same, so a stamped copy lines up with the original's export. PDF's
+  `invisible_text` is the exception: it adds the token to the text layer.
+- **Deterministic.** The same bytes, token and options give the same output.
+  Stamping a stamped file replaces the earlier stamp.
+- **Metadata handling.** XML is matched by namespace, and DOCX stamp parts
+  are found through relationships even after an office application renames
+  them. PDF invisible stamps can be read after metadata stripping if the
+  marked content streams remain intact; restamping removes earlier page
+  marks even when their metadata is gone. Visible marks use the CropBox.
+- **Limits.** DOCX is limited to 10,000 members, 64 MiB per uncompressed
+  member and 256 MiB total. XML metadata is limited to 8 MiB; DTDs are
+  unsupported. Violations are permanent errors.
 
 Any failure returns this header, and the process keeps serving:
 

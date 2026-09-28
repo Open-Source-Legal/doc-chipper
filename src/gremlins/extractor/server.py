@@ -16,6 +16,12 @@ Requests::
                          "gremlins-image:<content_hash>"),
                          child:<n>* with options.expander (header adds
                          expanded_by, record, children metadata)
+    stamp       header: mime_type, filename?, document_id?, token, stamper?, options?
+                parts:  input
+                -> header: ok, stamper; parts: output (the stamped file)
+    read_stamp  header: mime_type, filename?, stamper?
+                parts:  input
+                -> header: ok, stamper, token (null when unstamped)
     shutdown  -> {"ok": true}; the process then exits 0
 
 Failures come back as ``{"ok": false, "error": {"type", "message",
@@ -63,8 +69,9 @@ from gremlins.extractor.protocol import read_frame as _read_frame
 from gremlins.extractor.protocol import write_frame as _write_frame
 from gremlins.options import IMAGES_SEPARATE, PipelineOptions
 from gremlins.pipeline import run_pipeline
-from gremlins.policy import POLICIES, check_settings, component_kinds
+from gremlins.policy import POLICIES, check_settings, component_kinds, is_network_setting
 from gremlins.registry import component_catalog
+from gremlins.stamping import get_stamper
 
 logger = logging.getLogger(__name__)
 
@@ -341,7 +348,11 @@ class Extractor:
                 return {"id": request_id, "ok": True}, []
             if op == "extract":
                 return self._extract(request_id, frame)
-            raise InvalidRequest(f"Unknown op {op!r}; expected hello, extract or shutdown")
+            if op in ("stamp", "read_stamp"):
+                return self._stamp(request_id, op, frame)
+            raise InvalidRequest(
+                f"Unknown op {op!r}; expected hello, extract, stamp, read_stamp or shutdown"
+            )
         except TempCleanupError as e:
             logger.error("%s; exiting", e)
             self.stopped = True
@@ -371,11 +382,14 @@ class Extractor:
             "components": component_catalog(),
         }
 
-    def _extract(self, request_id: Any, frame: Frame) -> tuple[dict[str, Any], list[Part]]:
+    def _count_document(self) -> None:
         self.documents_handled += 1
         if self.config.max_documents and self.documents_handled >= self.config.max_documents:
             # Finish this response, then exit so the caller recycles the process.
             self.stopped = True
+
+    def _extract(self, request_id: Any, frame: Frame) -> tuple[dict[str, Any], list[Part]]:
+        self._count_document()
         header = frame.header
         document = self._document(header, frame)
         options = self._options(header)
@@ -391,10 +405,41 @@ class Extractor:
         )
         return self._success(request_id, result)
 
+    def _stamp(self, request_id: Any, op: str, frame: Frame) -> tuple[dict[str, Any], list[Part]]:
+        self._count_document()
+        header = frame.header
+        document = self._document(header, frame)
+        name = header.get("stamper")
+        if name is not None and not isinstance(name, str):
+            raise InvalidRequest("'stamper' must be a string")
+        name, stamper = get_stamper(document, name, allow_class_paths=False)
+        if op == "read_stamp":
+            with request_tempdir(self.tmpdir):
+                token = stamper.read(document)
+            return {"id": request_id, "ok": True, "stamper": name, "token": token}, []
+        token = header.get("token")
+        if not isinstance(token, str):
+            raise InvalidRequest("stamp needs a 'token' string")
+        options = header.get("options") or {}
+        if not isinstance(options, dict):
+            raise InvalidRequest("'options' must be an object")
+        schema = stamper.get_settings_schema()
+        for key in options:
+            info = schema.get(key)
+            if info is None or info.get("type") == "secret" or is_network_setting(key):
+                raise InvalidRequest(f"Stamper '{name}' takes no option '{key}'")
+        with request_tempdir(self.tmpdir):
+            stamped = stamper.stamp(document, token, **options)
+        logger.info("Request %s: stamped %d bytes with %s", request_id, len(document.data), name)
+        return (
+            {"id": request_id, "ok": True, "stamper": name},
+            [Part("output", stamped.data, stamped.mime_type)],
+        )
+
     def _document(self, header: dict[str, Any], frame: Frame) -> DocumentInput:
         part = frame.part("input")
         if part is None:
-            raise InvalidRequest("extract needs an 'input' part")
+            raise InvalidRequest(f"{frame.header.get('op')} needs an 'input' part")
         for name in ("mime_type", "filename", "title", "document_id"):
             if header.get(name) is not None and not isinstance(header[name], str):
                 raise InvalidRequest(f"'{name}' must be a string")

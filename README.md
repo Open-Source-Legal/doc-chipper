@@ -252,6 +252,9 @@ The wire protocol and its guarantees are in [docs/extractor.md](docs/extractor.m
 | expander | `zip` | ZIP | Each member becomes a child document (size and count limits) |
 | expander | `email` | `.eml` (RFC 822) | Headers as the record, the text as the body, attachments and forwarded messages as children |
 | thumbnailer | `pdf`, `docx`, `text` | first page / embedded thumbnail / rendered text | `gremlins[thumbnails]` |
+| stamper | `pdf` | PDF | XMP + Info entry as an incremental update; optional invisible text and visible `banner`/`diagonal` mark (an annotation) |
+| stamper | `docx` | DOCX | Custom XML part + custom document property |
+| stamper | `image` | PNG, JPEG | PNG `tEXt` chunk / JPEG XMP segment; pixel data untouched |
 
 Each component's settings, and the environment variables that feed them, are
 listed by `GET /v1/components` and `gremlins components`.
@@ -266,6 +269,22 @@ so character offsets stay valid.
 describe the container, and `export` is its parsed body, if it has one. The
 caller extracts each child itself, which keeps recursion depth and fan-out
 under the caller's control. The job service does not run expanders yet.
+
+**Stampers.** A stamper embeds a caller-created, caller-signed token in a file
+so a leaked copy can be traced to its export, and reads it back. Gremlins never
+signs or interprets the token. Stamps never change text, token positions or
+structure, and the same input gives the same output. Library callers use
+`gremlins.stamping.stamp_document(document, token, **options)` and
+`read_stamp(document)`; the extractor has matching `stamp` and `read_stamp`
+ops. The job service does not stamp.
+
+Stamp metadata is matched by XML namespace, so restamping also works after
+metadata has been reformatted or DOCX custom XML parts have been renamed by
+an office application. PDF invisible text can be read after XMP and Info
+metadata are removed, provided the marked content streams remain intact.
+Visible PDF marks are placed inside the page's CropBox. DOCX processing is
+limited to 10,000 members, 64 MiB per uncompressed member and 256 MiB total;
+XML metadata parsed by stampers is limited to 8 MiB and cannot contain DTDs.
 
 **Not included:** OpenContracts' embedders, rerankers, LLM providers,
 authority-source providers and the export post-processor (PDF redaction).

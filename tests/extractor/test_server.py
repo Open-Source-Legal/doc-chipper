@@ -360,3 +360,38 @@ def test_request_dir_is_locked_while_in_use(base_tmpdir):
     with request_tempdir(str(base_tmpdir)) as path:
         assert _in_use(path)
     assert not os.path.exists(path)
+
+
+def test_stamp_and_read_stamp_round_trip(run_extractor):
+    from tests.unit.test_stampers import _png
+
+    running = run_extractor(max_documents=3)
+    client = running.client
+    assert "image" in {c["name"] for c in client.hello()["components"]["stampers"]}
+    original = _png()
+    assert client.read_stamp(original, "image/png") is None
+
+    stamped = client.stamp(original, "image/png", "tok-1", filename="a.png")
+    assert stamped != original
+    assert client.read_stamp(stamped, "image/png", stamper="image") == "tok-1"
+    # Stamp requests count towards --max-documents.
+    assert running.finished()
+
+
+def test_stamp_rejects_bad_requests_and_keeps_serving(run_extractor):
+    from tests.unit.test_stampers import _png
+
+    client = run_extractor().client
+    with pytest.raises(ExtractorError) as excinfo:
+        client.stamp(_png(), "image/png", "tok", options={"visible_mark": "banner"})
+    assert excinfo.value.type == "InvalidRequest"
+    with pytest.raises(ExtractorError) as excinfo:
+        client.stamp(b"hi", "text/plain", "tok")
+    assert excinfo.value.code == "unsupported" and excinfo.value.transient is False
+    with pytest.raises(ExtractorError) as excinfo:
+        client.stamp(_png(), "image/png", "bad\ntoken")
+    assert excinfo.value.type == "DocumentStampError"
+    with pytest.raises(ExtractorError) as excinfo:
+        client.stamp(_png(), "image/png", "tok", stamper="gremlins.stampers.pdf_stamper.PdfStamper")
+    assert excinfo.value.type == "ComponentNotFoundError"
+    assert client.read_stamp(client.stamp(_png(), "image/png", "ok"), "image/png") == "ok"

@@ -234,3 +234,33 @@ Returns each file in a ZIP archive as a child document.
 | `max_children` | `GREMLINS_ZIP_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
 | `max_total_bytes` | `GREMLINS_ZIP_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
 
+## Stampers
+
+### `docx` — DOCX Stamper
+
+`gremlins.stampers.docx_stamper.DocxStamper` · handles: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+
+Embeds a caller's token in a DOCX as a custom XML part and a custom document property. The document body and every existing part keep their content.
+
+_No settings._
+
+### `image` — Image Stamper
+
+`gremlins.stampers.image_stamper.ImageStamper` · handles: image/png, image/jpeg
+
+Embeds a caller's token in a PNG tEXt chunk or a JPEG XMP segment. The image data is copied byte for byte, never decoded or re-encoded.
+
+_No settings._
+
+### `pdf` — PDF Stamper
+
+`gremlins.stampers.pdf_stamper.PdfStamper` · handles: application/pdf
+
+Embeds a caller's token in a PDF's XMP metadata and Info dictionary as an incremental update. Optionally adds invisible text and a visible banner or diagonal mark (as an annotation, leaving the text layer unchanged).
+
+| Setting | Env var | Type | Default | Description |
+|---|---|---|---|---|
+| `visible_mark` |  | optional | `''` | Visible mark to draw: '' (none), 'banner' (top of each page) or 'diagonal' (across each page). |
+| `visible_text` |  | optional | `''` | Text of the visible mark, e.g. 'Produced to Acme LLP'. |
+| `invisible_text` |  | optional | `False` | Also write the token as invisible text on each page. It survives metadata stripping, but text extraction sees it, so it changes the text layer. |
+
