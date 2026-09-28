@@ -86,6 +86,9 @@ class BaseStamper(PipelineComponentBase, ABC):
         validate_token(token)
         merged = {**self.get_component_settings(), **options}
         visible = merged.get("visible_mark") or ""
+        for name, kind in (("visible_mark", str), ("visible_text", str), ("invisible_text", bool)):
+            if merged.get(name) is not None and not isinstance(merged[name], kind):
+                raise DocumentStampError(f"{name} must be a {kind.__name__}", is_transient=False)
         if visible not in VISIBLE_MARKS:
             raise DocumentStampError(
                 f"visible_mark must be one of {VISIBLE_MARKS}", is_transient=False

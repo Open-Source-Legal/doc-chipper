@@ -187,6 +187,10 @@ def test_visible_mark_needs_text_and_a_known_kind():
         stamp_document(_pdf(), TOKEN, visible_mark="banner")
     with pytest.raises(DocumentStampError, match="must be one of"):
         stamp_document(_pdf(), TOKEN, visible_mark="neon", visible_text="x")
+    with pytest.raises(DocumentStampError, match="must be a bool"):
+        stamp_document(_pdf(), TOKEN, invisible_text="false")
+    with pytest.raises(DocumentStampError, match="must be a str"):
+        stamp_document(_pdf(), TOKEN, visible_mark="banner", visible_text=123)
 
 
 def test_stamps_are_deterministic_across_processes(tmp_path):
@@ -320,3 +324,32 @@ def test_image_corrupt_input_and_unstamped_read():
     assert excinfo.value.code == "corrupt"
     with pytest.raises(DocumentStampError):
         stamp_document(DocumentInput(b"not a jpeg", "a.jpg"), TOKEN)
+
+
+@pytest.mark.parametrize("compress", [False, True])
+def test_pdf_first_stamp_merges_into_an_existing_xmp_packet(compress):
+    """Incremental update of an existing (possibly compressed) XMP stream."""
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    writer = PdfWriter(clone_from=PdfReader(SAMPLE_PDF))
+    stream = DecodedStreamObject()
+    stream[NameObject("/Type")] = NameObject("/Metadata")
+    stream[NameObject("/Subtype")] = NameObject("/XML")
+    stream.set_data(
+        b'<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+        b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        b'<rdf:Description rdf:about="" xmlns:dc="dc">original</rdf:Description>'
+        b"</rdf:RDF></x:xmpmeta>"
+    )
+    if compress:
+        stream = stream.flate_encode()
+    writer._root_object[NameObject("/Metadata")] = writer._add_object(stream)
+    out = io.BytesIO()
+    writer.write(out)
+    original = out.getvalue()
+
+    stamped = stamp_document(DocumentInput(original, "a.pdf"), TOKEN).data
+    assert stamped.startswith(original)
+    xmp = PdfReader(io.BytesIO(stamped)).trailer["/Root"]["/Metadata"].get_object().get_data()
+    assert b"original" in xmp
+    assert b"<gremlins:stamp>" + TOKEN.encode() + b"</gremlins:stamp>" in xmp
