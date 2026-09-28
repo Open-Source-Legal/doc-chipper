@@ -278,6 +278,14 @@ structure, and the same input gives the same output. Library callers use
 `read_stamp(document)`; the extractor has matching `stamp` and `read_stamp`
 ops. The job service does not stamp.
 
+Stamp metadata is matched by XML namespace, so restamping also works after
+metadata has been reformatted or DOCX custom XML parts have been renamed by
+an office application. PDF invisible text can be read after XMP and Info
+metadata are removed, provided the marked content streams remain intact.
+Visible PDF marks are placed inside the page's CropBox. DOCX processing is
+limited to 10,000 members, 64 MiB per uncompressed member and 256 MiB total;
+XML metadata parsed by stampers is limited to 8 MiB and cannot contain DTDs.
+
 **Not included:** OpenContracts' embedders, rerankers, LLM providers,
 authority-source providers and the export post-processor (PDF redaction).
 Those operate on stored corpora, not on parsing, and stay in OpenContracts.

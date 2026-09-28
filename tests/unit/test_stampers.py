@@ -8,12 +8,20 @@ import sys
 import zipfile
 import zlib
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import RectangleObject
 
 from gremlins.core.document import DocumentInput
-from gremlins.core.stamper import MAX_TOKEN_LENGTH, DocumentStampError, validate_token
+from gremlins.core.stamper import (
+    MAX_TOKEN_LENGTH,
+    STAMP_NAMESPACE,
+    DocumentStampError,
+    validate_token,
+)
+from gremlins.stampers import _xml, _xmp, docx_stamper
 from gremlins.stampers.docx_stamper import CUSTOM_PROPS_PART, ITEM_PART, DocxStamper
 from gremlins.stampers.image_stamper import ImageStamper
 from gremlins.stamping import get_stamper, read_stamp, stamp_document
@@ -165,6 +173,44 @@ def test_pdf_restamp_replaces_the_previous_stamp_entirely():
         assert not any(a.get_object().get("/GremlinsStamp") for a in page.get("/Annots", []))
 
 
+@pytest.mark.parametrize("invisible", [False, True])
+def test_pdf_recovers_and_removes_page_marks_after_metadata_stripping(invisible):
+    first = stamp_document(
+        _pdf(), "first-token", invisible_text=invisible, visible_mark="banner", visible_text="A"
+    )
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(first.data)))
+    writer.metadata = None
+    writer.xmp_metadata = None
+    out = io.BytesIO()
+    writer.write(out)
+    stripped = DocumentInput(out.getvalue(), "a.pdf")
+    assert read_stamp(stripped) == ("first-token" if invisible else None)
+    second = stamp_document(stripped, "second-token")
+    assert read_stamp(second) == "second-token"
+    assert b"first-token" not in second.data
+    assert _chars(second.data) == _chars(_pdf().data)
+    for page in PdfReader(io.BytesIO(second.data)).pages:
+        assert not any(a.get_object().get("/GremlinsStamp") for a in page.get("/Annots", []))
+
+
+@pytest.mark.parametrize("mark", ["banner", "diagonal"])
+def test_pdf_visible_marks_render_inside_cropbox(mark):
+    from pdf2image import convert_from_bytes
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(612, 792)
+    page.cropbox = RectangleObject((40, 40, 572, 752))
+    out = io.BytesIO()
+    writer.write(out)
+    original = out.getvalue()
+    stamped = stamp_document(
+        DocumentInput(original, "a.pdf"), TOKEN, visible_mark=mark, visible_text="Produced to Acme"
+    )
+    before = convert_from_bytes(original, dpi=72, use_cropbox=True)[0]
+    after = convert_from_bytes(stamped.data, dpi=72, use_cropbox=True)[0]
+    assert after.tobytes() != before.tobytes()
+
+
 def test_pdf_unstamped_reads_none_and_encrypted_is_rejected():
     assert read_stamp(_pdf()) is None
     writer = PdfWriter(clone_from=PdfReader(SAMPLE_PDF))
@@ -229,6 +275,14 @@ def _members(data: bytes) -> dict[str, bytes]:
         return {name: package.read(name) for name in package.namelist()}
 
 
+def _package(members: dict[str, bytes]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as package:
+        for name, data in members.items():
+            package.writestr(name, data)
+    return out.getvalue()
+
+
 def test_docx_stamp_adds_parts_and_keeps_existing_content():
     original = DocumentInput(make_minimal_docx(), "a.docx")
     stamped = stamp_document(original, "a<b&c>")
@@ -288,6 +342,117 @@ def test_docx_rejects_visible_marks_and_corrupt_input():
         stamp_document(DocumentInput(b"PK nope", "a.docx"), TOKEN)
     assert excinfo.value.code == "corrupt"
     assert read_stamp(doc) is None
+
+
+def test_docx_renamed_stamp_parts_are_read_and_replaced():
+    stamped = stamp_document(DocumentInput(make_minimal_docx(), "a.docx"), "first-token")
+    members = _members(stamped.data)
+    # Office re-saves rename custom XML parts and relationship ids. Keep a second
+    # unrelated custom XML part to check that discovery does not overwrite it.
+    renames = {
+        b"gremlinsStamp.xml": b"item2.xml",
+        b"gremlinsStampProps.xml": b"itemProps2.xml",
+        b"rIdGremlinsStamp": b"rId42",
+    }
+    renamed = {}
+    for name, data in members.items():
+        for old, new in renames.items():
+            name = name.replace(old.decode(), new.decode())
+            data = data.replace(old, new)
+        renamed[name] = data
+    renamed["customXml/item1.xml"] = b'<unrelated xmlns="urn:other">keep</unrelated>'
+    # Custom properties can be stripped or truncated; the XML part is authoritative.
+    renamed[CUSTOM_PROPS_PART] = renamed[CUSTOM_PROPS_PART].replace(b"first-token", b"truncated")
+    original = DocumentInput(_package(renamed), "a.docx")
+    assert read_stamp(original) == "first-token"
+    second = stamp_document(original, "second-token")
+    after = _members(second.data)
+    assert read_stamp(second) == "second-token"
+    assert not any(b"first-token" in data for data in after.values())
+    assert after["customXml/item1.xml"] == renamed["customXml/item1.xml"]
+    assert after["word/document.xml"] == members["word/document.xml"]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+def test_docx_package_xml_handles_namespace_aliases_and_encodings(encoding):
+    stamped = stamp_document(DocumentInput(make_minimal_docx(), "a.docx"), "first-token")
+    members = _members(stamped.data)
+    members[CUSTOM_PROPS_PART] = members[CUSTOM_PROPS_PART].replace(
+        b"</Properties>",
+        b'<property pid="7" name="Client"><vt:lpwstr>keep</vt:lpwstr></property></Properties>',
+    )
+    for name in (
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "word/_rels/document.xml.rels",
+        CUSTOM_PROPS_PART,
+    ):
+        members[name] = ET.tostring(ET.fromstring(members[name]), encoding=encoding)
+    members[ITEM_PART] = ET.tostring(ET.fromstring(members[ITEM_PART]), encoding=encoding)
+    # Exercise the custom-property fallback independently of the custom XML part.
+    without_item = {name: data for name, data in members.items() if name != ITEM_PART}
+    assert read_stamp(DocumentInput(_package(without_item), "a.docx")) == "first-token"
+    second = stamp_document(DocumentInput(_package(members), "a.docx"), "second-token")
+    after = _members(second.data)
+    for name, data in after.items():
+        if name.endswith((".xml", ".rels")):
+            ET.fromstring(data)
+    props = ET.fromstring(after[CUSTOM_PROPS_PART])
+    assert [p[0].text for p in props if p.get("name") == "Client"] == ["keep"]
+    assert [p[0].text for p in props if p.get("name") == "GremlinsStamp"] == ["second-token"]
+    assert read_stamp(second) == "second-token"
+
+
+def test_docx_existing_custom_property_type_prefix_is_preserved():
+    stamped = stamp_document(DocumentInput(make_minimal_docx(), "a.docx"), TOKEN)
+    members = _members(stamped.data)
+    members[CUSTOM_PROPS_PART] = (
+        members[CUSTOM_PROPS_PART]
+        .replace(b"xmlns:vt=", b"xmlns:v=")
+        .replace(b"vt:lpwstr", b"v:lpwstr")
+    )
+    second = stamp_document(DocumentInput(_package(members), "a.docx"), "second-token")
+    props = ET.fromstring(_members(second.data)[CUSTOM_PROPS_PART])
+    assert props[0][0].text == "second-token"
+
+
+@pytest.mark.parametrize("operation", ["stamp", "read"])
+@pytest.mark.parametrize("limit", ["MAX_PART_BYTES", "MAX_TOTAL_BYTES", "MAX_MEMBERS"])
+def test_docx_rejects_archive_limits_before_decompression(monkeypatch, operation, limit):
+    members = _members(make_minimal_docx())
+    members["word/media/padding.bin"] = b"0" * 4096
+    data = _package(members)
+    value = {"MAX_PART_BYTES": 4095, "MAX_TOTAL_BYTES": 4096, "MAX_MEMBERS": 1}[limit]
+    monkeypatch.setattr(docx_stamper, limit, value, raising=False)
+
+    def no_decompression(*args, **kwargs):
+        pytest.fail("Oversized DOCX must be rejected before opening any member")
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", no_decompression)
+    document = DocumentInput(data, "a.docx")
+    with pytest.raises(DocumentStampError, match="limit") as excinfo:
+        if operation == "stamp":
+            stamp_document(document, TOKEN)
+        else:
+            read_stamp(document)
+    assert excinfo.value.is_transient is False
+
+
+def test_docx_copies_unchanged_members_with_bounded_reads(monkeypatch):
+    members = _members(make_minimal_docx())
+    members["word/media/padding.bin"] = b"0" * (256 * 1024)
+    data = _package(members)
+    original_read = zipfile.ZipExtFile.read
+
+    def bounded_read(member, size=-1):
+        if member.name == "word/media/padding.bin":
+            assert 0 < size <= 64 * 1024, "Unchanged parts must be copied in bounded chunks"
+        return original_read(member, size)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(zipfile.ZipExtFile, "read", bounded_read)
+        stamped = stamp_document(DocumentInput(data, "a.docx"), TOKEN)
+    assert _members(stamped.data)["word/media/padding.bin"] == members["word/media/padding.bin"]
 
 
 # --------------------------------------------------------------------------- #
@@ -353,3 +518,80 @@ def test_pdf_first_stamp_merges_into_an_existing_xmp_packet(compress):
     xmp = PdfReader(io.BytesIO(stamped)).trailer["/Root"]["/Metadata"].get_object().get_data()
     assert b"original" in xmp
     assert b"<gremlins:stamp>" + TOKEN.encode() + b"</gremlins:stamp>" in xmp
+
+
+@pytest.mark.parametrize("filename", ["a.pdf", "a.jpg"])
+def test_restamp_replaces_xmp_after_attribute_whitespace_changes(filename):
+    original = _pdf().data if filename.endswith("pdf") else _jpeg()
+    first = stamp_document(DocumentInput(original, filename), "recipient-A")
+    old, new = b'rdf:about="" xmlns:gremlins', b'rdf:about=""\nxmlns:gremlins'
+    if filename.endswith("pdf"):
+        writer = PdfWriter(clone_from=PdfReader(io.BytesIO(first.data)))
+        stream = writer._root_object["/Metadata"].get_object()
+        packet = stream.get_data()
+        assert old in packet
+        stream.set_data(packet.replace(old, new))
+        out = io.BytesIO()
+        writer.write(out)
+        rewritten = out.getvalue()
+    else:
+        assert old in first.data
+        rewritten = first.data.replace(old, new)  # APP1 segment length stays the same.
+    second = stamp_document(DocumentInput(rewritten, filename), "recipient-B")
+    assert read_stamp(second) == "recipient-B"
+    assert b"recipient-A" not in second.data
+
+
+@pytest.mark.parametrize("attribute", [False, True])
+def test_xmp_namespace_aliases_preserve_unrelated_properties(attribute):
+    prop = 'g:stamp="recipient-A"' if attribute else ""
+    child = "" if attribute else "<g:stamp>recipient-A</g:stamp>"
+    packet = (
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+        '<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        f'<r:Description r:about="" xmlns:g="{STAMP_NAMESPACE}" {prop} '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" dc:format="application/pdf">'
+        f"{child}<dc:title>keep</dc:title>"
+        '<dc:relation><r:Description r:about="urn:related"/></dc:relation>'
+        "</r:Description></r:RDF></x:xmpmeta>"
+    ).encode()
+    assert _xmp.read_stamp(packet) == "recipient-A"
+    stamped = _xmp.with_stamp(packet, "recipient-B")
+    assert _xmp.read_stamp(stamped) == "recipient-B"
+    assert b"recipient-A" not in stamped
+    root = ET.fromstring(stamped)
+    description = root.find(".//{http://www.w3.org/1999/02/22-rdf-syntax-ns#}Description")
+    assert description.get("{http://purl.org/dc/elements/1.1/}format") == "application/pdf"
+    assert description.find("{http://purl.org/dc/elements/1.1/}title").text == "keep"
+    related = description.find(
+        "{http://purl.org/dc/elements/1.1/}relation/"
+        "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}Description"
+    )
+    assert related is not None
+    assert related.get("{http://www.w3.org/1999/02/22-rdf-syntax-ns#}about") == "urn:related"
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+@pytest.mark.parametrize("format", ["xmp", "docx"])
+def test_stamp_metadata_rejects_dtds(encoding, format):
+    xml = '<!DOCTYPE root [<!ENTITY token "secret">]><root>&token;</root>'
+    data = xml.encode(encoding)
+    with pytest.raises(DocumentStampError) as excinfo:
+        if format == "xmp":
+            _xmp.with_stamp(data, TOKEN)
+        else:
+            members = _members(make_minimal_docx())
+            members["_rels/.rels"] = data
+            stamp_document(DocumentInput(_package(members), "a.docx"), TOKEN)
+    assert excinfo.value.is_transient is False and excinfo.value.code == "unsupported"
+
+
+@pytest.mark.parametrize("format", ["xmp", "docx"])
+def test_stamp_metadata_size_is_bounded(monkeypatch, format):
+    monkeypatch.setattr(_xml, "MAX_XML_BYTES", 128)
+    with pytest.raises(DocumentStampError, match="limit") as excinfo:
+        if format == "xmp":
+            _xmp.with_stamp(b" " * 129, TOKEN)
+        else:
+            stamp_document(DocumentInput(make_minimal_docx(), "a.docx"), TOKEN)
+    assert excinfo.value.is_transient is False

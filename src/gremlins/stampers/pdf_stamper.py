@@ -28,12 +28,14 @@ from pypdf.errors import PdfReadError
 from pypdf.generic import (
     ArrayObject,
     BooleanObject,
+    ContentStream,
     DecodedStreamObject,
     DictionaryObject,
     FloatObject,
     NameObject,
     NumberObject,
     StreamObject,
+    TextStringObject,
 )
 
 from gremlins.core.settings_schema import PipelineSetting, SettingType
@@ -41,6 +43,7 @@ from gremlins.core.stamper import (
     STAMP_KEY,
     BaseStamper,
     DocumentStampError,
+    validate_token,
 )
 from gremlins.stampers import _xmp
 
@@ -79,9 +82,23 @@ def _marked_stream(writer: PdfWriter, data: bytes) -> Any:
 
 def _is_marked(obj: Any) -> bool:
     try:
-        return bool(obj.get_object().get(_MARKER))
+        marker = obj.get_object().get(_MARKER)
+        return isinstance(marker, BooleanObject) and marker.value
     except (AttributeError, PdfReadError):
         return False
+
+
+def _content_streams(page: Any) -> list[Any]:
+    contents = page.get("/Contents")
+    if contents is None:
+        return []
+    resolved = contents.get_object()
+    return list(resolved) if isinstance(resolved, ArrayObject) else [contents]
+
+
+def _annotations(page: Any) -> list[Any]:
+    annots = page.get("/Annots")
+    return list(annots.get_object()) if annots is not None else []
 
 
 def _inherited(page: Any, key: str) -> Any:
@@ -157,6 +174,9 @@ class PdfStamper(BaseStamper):
 
     def _read_impl(self, document) -> Optional[str]:
         reader = self._open(bytes(document.data))
+        return self._read_token(reader)
+
+    def _read_token(self, reader: PdfReader) -> Optional[str]:
         try:
             metadata = reader.trailer["/Root"].get_object().get("/Metadata")
             if metadata is not None:
@@ -165,7 +185,17 @@ class PdfStamper(BaseStamper):
                     return token
             info = reader.metadata or {}
             value = info.get(f"/{STAMP_KEY}")
-            return str(value) if value is not None else None
+            if value is not None:
+                return str(value)
+            # Metadata strippers leave the marked invisible content streams.
+            # Inspect only those streams, never ordinary document text.
+            for page in reader.pages:
+                for stream in _content_streams(page):
+                    if _is_marked(stream):
+                        for operands, operator in ContentStream(stream, reader).operations:
+                            if operator == b"Tj" and isinstance(operands[0], TextStringObject):
+                                return validate_token(str(operands[0]))
+            return None
         except (PdfReadError, KeyError, ValueError) as e:
             raise DocumentStampError(
                 f"Could not read PDF metadata: {e}", is_transient=False, code="corrupt"
@@ -173,7 +203,12 @@ class PdfStamper(BaseStamper):
 
     def _stamp_impl(self, document, token: str, **all_kwargs: Any) -> bytes:
         data = bytes(document.data)
-        restamp = self._read_impl(document) is not None
+        reader = self._open(data)
+        restamp = self._read_token(reader) is not None or any(
+            _is_marked(mark)
+            for page in reader.pages
+            for mark in [*_content_streams(page), *_annotations(page)]
+        )
         try:
             if restamp:
                 writer = self._without_marks(data)
@@ -226,13 +261,13 @@ class PdfStamper(BaseStamper):
     def _remove_marks(self, writer: PdfWriter) -> None:
         """Unlink the content streams and annotations of an earlier stamp."""
         for page in writer.pages:
-            contents = page.get("/Contents")
-            if contents is not None and isinstance(contents.get_object(), ArrayObject):
-                kept = [c for c in contents.get_object() if not _is_marked(c)]
+            contents = _content_streams(page)
+            if any(_is_marked(c) for c in contents):
+                kept = [c for c in contents if not _is_marked(c)]
                 page[NameObject("/Contents")] = ArrayObject(kept)
-            annots = page.get("/Annots")
-            if annots is not None:
-                kept = [a for a in annots.get_object() if not _is_marked(a)]
+            annots = _annotations(page)
+            if any(_is_marked(a) for a in annots):
+                kept = [a for a in annots if not _is_marked(a)]
                 page[NameObject("/Annots")] = ArrayObject(kept)
 
     def _add_invisible_text(self, writer: PdfWriter, page: Any, token: str) -> None:
@@ -244,24 +279,20 @@ class PdfStamper(BaseStamper):
         resources[NameObject("/Font")] = fonts
         page[NameObject("/Resources")] = resources
 
-        box = page.mediabox
+        box = page.cropbox
         text = (
             f"Q\nq BT 3 Tr {_FONT} 1 Tf "
             f"{float(box.left) + 1:.2f} {float(box.bottom) + 1:.2f} Td ".encode()
             + _pdf_string(token)
             + b" Tj ET Q\n"
         )
-        existing = page.get("/Contents")
-        streams = []
-        if existing is not None:
-            existing_obj = existing.get_object()
-            streams = list(existing_obj) if isinstance(existing_obj, ArrayObject) else [existing]
+        streams = _content_streams(page)
         page[NameObject("/Contents")] = ArrayObject(
             [_marked_stream(writer, b"q\n"), *streams, _marked_stream(writer, text)]
         )
 
     def _add_visible_mark(self, writer: PdfWriter, page: Any, kind: str, text: str) -> None:
-        box = page.mediabox
+        box = page.cropbox
         left, bottom = float(box.left), float(box.bottom)
         width, height = float(box.width), float(box.height)
         label = _pdf_string(text)
@@ -326,6 +357,5 @@ class PdfStamper(BaseStamper):
                 _MARKER: BooleanObject(True),
             }
         )
-        annots = page.get("/Annots")
-        kept = list(annots.get_object()) if annots is not None else []
+        kept = _annotations(page)
         page[NameObject("/Annots")] = ArrayObject([*kept, writer._add_object(annotation)])

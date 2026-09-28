@@ -205,6 +205,14 @@ unstamped file.
   `invisible_text` is the exception: it adds the token to the text layer.
 - **Deterministic.** The same bytes, token and options give the same output.
   Stamping a stamped file replaces the earlier stamp.
+- **Metadata handling.** XML is matched by namespace, and DOCX stamp parts
+  are found through relationships even after an office application renames
+  them. PDF invisible stamps can be read after metadata stripping if the
+  marked content streams remain intact; restamping removes earlier page
+  marks even when their metadata is gone. Visible marks use the CropBox.
+- **Limits.** DOCX is limited to 10,000 members, 64 MiB per uncompressed
+  member and 256 MiB total. XML metadata is limited to 8 MiB; DTDs are
+  unsupported. Violations are permanent errors.
 
 Any failure returns this header, and the process keeps serving:
 

@@ -1,53 +1,72 @@
-"""The stamp as an XMP property, shared by the PDF and JPEG stampers.
-
-The stamp is one ``rdf:Description`` in its own namespace. It is written in a
-fixed form, so it can be found and replaced with string operations. Other
-XMP in the packet is kept byte for byte.
-"""
+"""Read and replace the stamp's XMP property by namespace, preserving other properties."""
 
 from __future__ import annotations
 
-import re
 from typing import Optional
-from xml.sax.saxutils import escape, unescape
 
-from gremlins.core.stamper import STAMP_NAMESPACE
+from gremlins.core.stamper import STAMP_NAMESPACE, DocumentStampError
+from gremlins.stampers import _xml
 
-_DESCRIPTION = (
-    '<rdf:Description rdf:about="" xmlns:gremlins="' + STAMP_NAMESPACE + '">'
-    "<gremlins:stamp>{token}</gremlins:stamp></rdf:Description>"
-)
-_DESCRIPTION_RE = re.compile(
-    r'<rdf:Description rdf:about="" xmlns:gremlins="'
-    + re.escape(STAMP_NAMESPACE)
-    + r'">.*?</rdf:Description>',
-    re.DOTALL,
-)
-_TOKEN_RE = re.compile(r"<gremlins:stamp>(.*?)</gremlins:stamp>", re.DOTALL)
+_RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+_XMLNS = "http://www.w3.org/2000/xmlns/"
 _PACKET = (
     '<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>'
     '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
-    '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
-    "{description}</rdf:RDF></x:xmpmeta>"
+    f'<rdf:RDF xmlns:rdf="{_RDF}"></rdf:RDF></x:xmpmeta>'
     '<?xpacket end="w"?>'
-)
+).encode()
 
 
 def with_stamp(existing: Optional[bytes], token: str) -> bytes:
-    """``existing`` XMP with the stamp set (added, or replacing an old one).
+    """Replace every stamp property, retaining unrelated XML and namespace bindings."""
+    with _xml.parse(existing or _PACKET) as document:
+        containers = document.getElementsByTagNameNS(_RDF, "RDF")
+        if not containers:
+            raise DocumentStampError("XMP has no RDF element", is_transient=False, code="corrupt")
+        changed = []
+        for element in list(document.getElementsByTagNameNS(STAMP_NAMESPACE, "stamp")):
+            changed.append(element.parentNode)
+            element.parentNode.removeChild(element)
+        for element in document.getElementsByTagName("*"):
+            if element.hasAttributeNS(STAMP_NAMESPACE, "stamp"):
+                changed.append(element)
+                element.removeAttributeNS(STAMP_NAMESPACE, "stamp")
+        # Drop descriptions emptied by replacing the stamp, but keep other properties.
+        for element in dict.fromkeys(changed):
+            if (
+                element.namespaceURI != _RDF
+                or element.localName != "Description"
+                or element.getAttributeNS(_RDF, "about")
+            ):
+                continue
+            if all(
+                attr.namespaceURI == _XMLNS
+                or (attr.namespaceURI == _RDF and attr.localName == "about")
+                for attr in element.attributes.values()
+            ) and all(
+                child.nodeType == child.TEXT_NODE and not child.data.strip()
+                for child in element.childNodes
+            ):
+                element.parentNode.removeChild(element)
 
-    Without a usable packet, a new one holding only the stamp is returned.
-    """
-    description = _DESCRIPTION.format(token=escape(token, {'"': "&quot;"}))
-    text = existing.decode("utf-8", errors="replace") if existing else ""
-    text = _DESCRIPTION_RE.sub("", text)
-    if "</rdf:RDF>" not in text:
-        return _PACKET.format(description=description).encode("utf-8")
-    head, _, tail = text.rpartition("</rdf:RDF>")
-    return f"{head}{description}</rdf:RDF>{tail}".encode()
+        description = document.createElementNS(_RDF, "rdf:Description")
+        description.setAttributeNS(_XMLNS, "xmlns:rdf", _RDF)
+        description.setAttributeNS(_RDF, "rdf:about", "")
+        description.setAttributeNS(_XMLNS, "xmlns:gremlins", STAMP_NAMESPACE)
+        stamp = document.createElementNS(STAMP_NAMESPACE, "gremlins:stamp")
+        stamp.appendChild(document.createTextNode(token))
+        description.appendChild(stamp)
+        containers[0].appendChild(description)
+        # Keep xpacket first instead of inserting an XML declaration ahead of it.
+        return b"".join(node.toxml(encoding="utf-8") for node in document.childNodes)
 
 
 def read_stamp(xmp: bytes) -> Optional[str]:
-    """The stamp in an XMP packet, or None."""
-    match = _TOKEN_RE.search(xmp.decode("utf-8", errors="replace"))
-    return unescape(match.group(1), {"&quot;": '"'}) if match else None
+    """Read either the element or RDF attribute representation of the stamp."""
+    with _xml.parse(xmp) as document:
+        for element in document.getElementsByTagNameNS(STAMP_NAMESPACE, "stamp"):
+            return _xml.text(element)
+        for element in document.getElementsByTagName("*"):
+            if element.hasAttributeNS(STAMP_NAMESPACE, "stamp"):
+                return element.getAttributeNS(STAMP_NAMESPACE, "stamp")
+    return None

@@ -16,6 +16,9 @@
   deterministic. Restamping replaces the earlier stamp.
 - Library: `gremlins.stamping.stamp_document` / `read_stamp`. Extractor: new
   `stamp` and `read_stamp` ops, with `ExtractorClient.stamp` / `read_stamp`.
+- Restamping handles XML namespace aliases and office-renamed DOCX parts.
+  DOCX reads and copies are bounded; invisible PDF stamps remain readable
+  after metadata stripping, and visible marks respect cropped pages.
 
 ### Stateless extraction for embedders ([#1](https://github.com/Open-Source-Legal/Gremlins/issues/1))
 
