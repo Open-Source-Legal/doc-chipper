@@ -86,7 +86,7 @@ def _fill_headers(message: EmailMessage, values: dict[str, Any]) -> None:
         if value and not message.get(name):
             if name in message:
                 del message[name]
-            message[name] = value
+            message[name] = " ".join(str(value).split())  # CR/LF is illegal in a header
 
 
 class EmailExpander(BaseExpander):

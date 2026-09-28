@@ -175,12 +175,12 @@ def test_msg_limits(settings):
 
 def test_msg_fills_missing_transport_headers(monkeypatch):
     source = SimpleNamespace(
-        header=message_from_bytes(b"Subject: Partial\n", policy=policy.default),
+        header=message_from_bytes(b"X-Test: 1\n", policy=policy.default),
         sender="alice@example.com",
         to="bob@example.com",
         cc="cc@example.com",
         bcc="bcc@example.com",
-        subject="Partial",
+        subject="Partial\r\n reply",
         date=datetime(2026, 9, 27, tzinfo=UTC),
         messageId="<id@example.com>",
         inReplyTo="<parent@example.com>",
@@ -195,6 +195,7 @@ def test_msg_fills_missing_transport_headers(monkeypatch):
     )
     result = _expander("msg").expand(DocumentInput(data=b"msg", filename="mail.msg"))
     assert result.record["from"] == "alice@example.com"
+    assert result.record["subject"] == "Partial reply"
     assert result.record["to"] == "bob@example.com"
     assert result.record["cc"] == "cc@example.com" and result.record["bcc"] == "bcc@example.com"
     assert result.record["message_id"] == "<id@example.com>" and result.record["date"]
