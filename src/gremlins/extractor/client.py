@@ -194,6 +194,41 @@ class ExtractorClient:
         frame = self._checked(header, [Part("input", data)])
         return ExtractResult.from_frame(frame)
 
+    def stamp(
+        self,
+        data: bytes,
+        mime_type: str,
+        token: str,
+        *,
+        filename: Optional[str] = None,
+        stamper: Optional[str] = None,
+        options: Optional[dict[str, Any]] = None,
+    ) -> bytes:
+        """The file with ``token`` embedded (see :mod:`gremlins.core.stamper`)."""
+        header: dict[str, Any] = {"op": "stamp", "mime_type": mime_type, "token": token}
+        for name, value in (("filename", filename), ("stamper", stamper), ("options", options)):
+            if value is not None:
+                header[name] = value
+        output = self._checked(header, [Part("input", data)]).part("output")
+        if output is None:
+            raise ProtocolError("stamp response has no 'output' part")
+        return output.data
+
+    def read_stamp(
+        self,
+        data: bytes,
+        mime_type: str,
+        *,
+        filename: Optional[str] = None,
+        stamper: Optional[str] = None,
+    ) -> Optional[str]:
+        """The token stamped into the file, or None."""
+        header: dict[str, Any] = {"op": "read_stamp", "mime_type": mime_type}
+        for name, value in (("filename", filename), ("stamper", stamper)):
+            if value is not None:
+                header[name] = value
+        return self._checked(header, [Part("input", data)]).header.get("token")
+
     def shutdown(self) -> None:
         self._checked({"op": "shutdown"})
 

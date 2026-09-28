@@ -17,7 +17,12 @@ def main() -> None:
         print(f"## {kind.value.capitalize()}\n")
         for name, info in sorted(list_components(kind).items()):
             meta = info.describe()
-            types = meta.get("supported_file_types") or meta.get("supported_extensions") or []
+            types = (
+                meta.get("supported_file_types")
+                or meta.get("supported_extensions")
+                or meta.get("supported_mime_types")
+                or []
+            )
             print(f"### `{name}` — {meta['title']}\n")
             print(f"`{meta['class_path']}`" + (f" · handles: {', '.join(types)}" if types else ""))
             print()

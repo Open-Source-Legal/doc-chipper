@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Stampers ([#2](https://github.com/Open-Source-Legal/Gremlins/issues/2))
+
+- **A new component kind, `gremlins.stampers`,** marks exported files so a
+  leaked copy can be traced back to its export. `stamp(document, token,
+  **options)` embeds a caller-signed, opaque token; `read(document)` returns it.
+  - `pdf`: XMP and Info entries as an incremental update. Optional invisible
+    text, and an optional visible `banner` or `diagonal` mark drawn as an
+    annotation.
+  - `docx`: a custom XML part and a custom document property.
+  - `image`: a PNG `tEXt` chunk or a JPEG XMP segment, pixel data untouched.
+- Stamps never change text, token positions or structure, and are
+  deterministic. Restamping replaces the earlier stamp.
+- Library: `gremlins.stamping.stamp_document` / `read_stamp`. Extractor: new
+  `stamp` and `read_stamp` ops, with `ExtractorClient.stamp` / `read_stamp`.
+
 ### Stateless extraction for embedders ([#1](https://github.com/Open-Source-Legal/Gremlins/issues/1))
 
 - **Stateless extractor (G1).** `gremlins extractor` is a warm worker process

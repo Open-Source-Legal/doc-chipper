@@ -42,6 +42,7 @@ BUILTINS = {
         "docx_hidden_content",
     },
     ComponentKind.EXPANDER: {"zip", "email"},
+    ComponentKind.STAMPER: {"pdf", "docx", "image"},
 }
 
 

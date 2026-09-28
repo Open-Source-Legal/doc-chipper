@@ -97,6 +97,11 @@ docx_hidden_content = "gremlins.enrichers.docx_hidden_content_enricher:DocxHidde
 zip = "gremlins.expanders.zip_expander:ZipExpander"
 email = "gremlins.expanders.email_expander:EmailExpander"
 
+[project.entry-points."gremlins.stampers"]
+pdf = "gremlins.stampers.pdf_stamper:PdfStamper"
+docx = "gremlins.stampers.docx_stamper:DocxStamper"
+image = "gremlins.stampers.image_stamper:ImageStamper"
+
 [project.urls]
 Homepage = "https://github.com/Open-Source-Legal/Gremlins"
 Source = "https://github.com/Open-Source-Legal/Gremlins"
