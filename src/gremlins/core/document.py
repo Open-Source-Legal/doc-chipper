@@ -101,6 +101,9 @@ class DocumentInput:
 # Extensions the stdlib ``mimetypes`` table misses or maps inconsistently
 # across platforms.
 _EXTRA_MIME_TYPES = {
+    ".msg": "application/vnd.ms-outlook",
+    ".mbox": "application/mbox",
+    ".pst": "application/vnd.ms-outlook-pst",
     ".md": "text/markdown",
     ".markdown": "text/markdown",
     ".caml": "text/markdown",

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Mail containers ([#3](https://github.com/Open-Source-Legal/Gremlins/issues/3))
+
+- `mbox`, `msg` and `pst` expanders return bounded children without running
+  extraction on them. PST preserves folder paths; MSG shares email metadata
+  and body handling. MSG and PST readers are optional `[msg]` / `[pst]` extras.
+
 ### Stampers ([#2](https://github.com/Open-Source-Legal/Gremlins/issues/2))
 
 - **A new component kind, `gremlins.stampers`,** marks exported files so a

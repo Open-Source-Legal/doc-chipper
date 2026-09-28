@@ -6,8 +6,10 @@ import binascii
 import email
 import email.policy
 import posixpath
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from email.message import EmailMessage
+from functools import partial
 from html.parser import HTMLParser
 from typing import Any, ClassVar, Optional
 
@@ -18,7 +20,20 @@ from gremlins.expanders._limits import Budget, max_children_field, max_total_byt
 
 # Malformed parts a message can carry; they skip that part, not the message.
 _DECODE_ERRORS = (LookupError, UnicodeError, ValueError, binascii.Error)
-_HEADERS = ("from", "to", "cc", "bcc", "reply-to", "subject", "date", "message-id")
+_HEADERS = (
+    "from",
+    "to",
+    "cc",
+    "bcc",
+    "reply-to",
+    "subject",
+    "date",
+    "message-id",
+    "in-reply-to",
+    "references",
+    "thread-index",
+    "thread-topic",
+)
 
 
 class _TextExtractor(HTMLParser):
@@ -66,6 +81,14 @@ def html_to_text(html: str) -> str:
     return extractor.text()
 
 
+def _fill_headers(message: EmailMessage, values: dict[str, Any]) -> None:
+    for name, value in values.items():
+        if value and not message.get(name):
+            if name in message:
+                del message[name]
+            message[name] = " ".join(str(value).split())  # CR/LF is illegal in a header
+
+
 class EmailExpander(BaseExpander):
     title = "Email Expander"
     description = (
@@ -88,6 +111,19 @@ class EmailExpander(BaseExpander):
             raise DocumentParsingError(
                 "Not an RFC 822 message (no headers)", is_transient=False, code="corrupt"
             )
+        parts = (
+            (part.get_filename(), part.get_content_type(), partial(self._part_bytes, part))
+            for part in message.iter_attachments()
+        )
+        return self._expand_message(document, message, budget, parts)
+
+    def _expand_message(
+        self,
+        document: DocumentInput,
+        message: EmailMessage,
+        budget: Budget,
+        parts: Iterable[tuple[Optional[str], str, Callable[[], bytes]]],
+    ) -> Expansion:
         record: dict[str, Any] = {"type": "email"}
         for name in _HEADERS:
             value = message.get(name)
@@ -96,20 +132,22 @@ class EmailExpander(BaseExpander):
 
         children: list[DocumentInput] = []
         attachments: list[dict[str, Any]] = []
-        for index, part in enumerate(message.iter_attachments()):
-            filename = _safe_filename(part.get_filename()) or f"attachment-{index + 1}"
-            try:
-                data = self._part_bytes(part)
-            except _DECODE_ERRORS as e:
-                attachments.append({"filename": filename, "skipped": "corrupt"})
-                self.report("corrupt", f"Attachment '{filename}' undecodable ({type(e).__name__})")
-                continue
-            entry: dict[str, Any] = {
-                "filename": filename,
-                "mime_type": part.get_content_type(),
-                "size": len(data),
-            }
+        for index, (name, mime_type, read) in enumerate(parts):
+            filename = _safe_filename(name) or f"attachment-{index + 1}"
+            entry: dict[str, Any] = {"filename": filename, "mime_type": mime_type}
             attachments.append(entry)
+            if budget.children >= budget.max_children:
+                budget.admit(filename, 0)
+                entry["skipped"] = "limit"
+                continue
+            try:
+                data = read()
+            except (*_DECODE_ERRORS, OSError, NotImplementedError) as e:
+                code = "unsupported" if isinstance(e, NotImplementedError) else "corrupt"
+                entry["skipped"] = code
+                self.report(code, f"Attachment '{filename}' unreadable ({type(e).__name__})")
+                continue
+            entry["size"] = len(data)
             if not budget.admit(filename, len(data)):
                 entry["skipped"] = "limit"
                 continue
@@ -118,7 +156,7 @@ class EmailExpander(BaseExpander):
                 DocumentInput(
                     data=data,
                     filename=filename,
-                    mime_type=part.get_content_type(),
+                    mime_type=mime_type,
                     title=filename,
                     metadata={"container_path": filename},
                 )
