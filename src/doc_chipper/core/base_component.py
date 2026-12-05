@@ -57,6 +57,13 @@ class PipelineComponentBase(ABC):
     # JSON schema describing call-time inputs a user may supply.
     input_schema: ClassVar[Mapping] = {}
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        # Imported here to avoid a circular import.
+        from doc_chipper.core.settings_schema import hide_secret_settings_from_repr
+
+        hide_secret_settings_from_repr(cls.__dict__.get("Settings"))
+
     def __init__(
         self,
         *,

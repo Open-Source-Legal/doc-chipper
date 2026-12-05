@@ -248,6 +248,15 @@ class TestDocxodusServiceParser:
 
         assert not ctx.value.is_transient
 
+    def test_parse_document_http_429_is_transient(self, parser, mock_post):
+        """429 means the service is busy, so the error is retryable."""
+        mock_post.return_value = MockResponse(429, {"error": "Too Many Requests"})
+
+        with pytest.raises(DocumentParsingError) as ctx:
+            parser._parse_document_impl(_docx_document())
+
+        assert ctx.value.is_transient
+
     def test_parse_document_http_5xx_error(self, parser, mock_post):
         """Test that a 5xx HTTP error raises a transient DocumentParsingError."""
         mock_post.return_value = MockResponse(502, {"error": "Bad Gateway"})

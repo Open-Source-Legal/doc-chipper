@@ -24,6 +24,7 @@ from doc_chipper.types.dicts import (
     TextSpanData,
 )
 from doc_chipper.types.enums import LabelType
+from doc_chipper.utils.logging import redact_sensitive_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +135,10 @@ class TxtParser(BaseParser):
         benchmark sweeps that want to compare strategies without
         reconfiguring the component.
         """
-        logger.info(f"TxtParser - Parsing doc {document.label} with effective kwargs: {all_kwargs}")
+        logger.info(
+            f"TxtParser - Parsing doc {document.label} "
+            f"with effective kwargs: {redact_sensitive_kwargs(all_kwargs)}"
+        )
 
         return self.parse_text(
             document.text(),

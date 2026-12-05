@@ -872,6 +872,24 @@ class TestDoclingParser4xxErrors(TestCase):
 
     @patch(PAGE_COUNT_PATCH, return_value=1)
     @patch(REQUESTS_POST_PATCH)
+    def test_parse_document_busy_service_is_transient(self, mock_post, _mock_page_count):
+        """408/429 mean the service is busy, so the error is retryable."""
+        for status in (408, 429):
+            with self.subTest(status=status):
+                mock_response = MagicMock()
+                mock_response.status_code = status
+                mock_response.text = "Too Many Requests"
+                error = RequestException("busy")
+                error.response = mock_response
+                mock_post.side_effect = error
+
+                with self.assertRaises(DocumentParsingError) as ctx:
+                    self.parser.parse_document(self.doc)
+
+                self.assertTrue(ctx.exception.is_transient)
+
+    @patch(PAGE_COUNT_PATCH, return_value=1)
+    @patch(REQUESTS_POST_PATCH)
     def test_parse_document_503_error_is_transient(self, mock_post, _mock_page_count):
         """Test that 503 Service Unavailable is treated as transient error."""
         mock_response = MagicMock()

@@ -17,6 +17,7 @@ from doc_chipper.core.exceptions import (
     DocumentParsingError,
     DocumentThumbnailError,
     FileConversionError,
+    is_transient_http_status,
 )
 
 ERROR_CLASSES = [
@@ -69,3 +70,14 @@ def test_component_not_found_is_lookup_error():
     error = ComponentNotFoundError("nope")
     assert isinstance(error, LookupError)
     assert not isinstance(error, DocChipperError)
+
+
+@pytest.mark.parametrize(
+    ("status", "transient"),
+    [(408, True), (429, True)]
+    + [(status, False) for status in (400, 401, 403, 404, 413, 415, 422)]
+    + [(status, True) for status in (500, 502, 503, 504)],
+)
+def test_is_transient_http_status(status, transient):
+    """A busy service (408/429) is retryable; other 4xx are not; 5xx is."""
+    assert is_transient_http_status(status) is transient

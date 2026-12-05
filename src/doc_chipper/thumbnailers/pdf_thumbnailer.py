@@ -11,6 +11,7 @@ from doc_chipper.core.thumbnailer import (
     DEFAULT_THUMBNAIL_DIMENSIONS,
     BaseThumbnailGenerator,
 )
+from doc_chipper.utils.logging import redact_sensitive_kwargs
 from doc_chipper.utils.pdf_thumbnail import pdf_thumbnail_from_bytes
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,8 @@ class PdfThumbnailGenerator(BaseThumbnailGenerator):
         height = all_kwargs.get("height", DEFAULT_THUMBNAIL_DIMENSIONS["height"])
         width = all_kwargs.get("width", DEFAULT_THUMBNAIL_DIMENSIONS["width"])
         logger.debug(
-            f"PdfThumbnailGenerator generating with height={height}, width={width}. All kwargs: {all_kwargs}"
+            f"PdfThumbnailGenerator generating with height={height}, width={width}. "
+            f"All kwargs: {redact_sensitive_kwargs(all_kwargs)}"
         )
 
         try:

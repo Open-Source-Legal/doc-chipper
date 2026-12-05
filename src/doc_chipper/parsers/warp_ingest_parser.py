@@ -24,7 +24,6 @@ REST shape.
 import logging
 import re
 from dataclasses import dataclass, field
-from http import HTTPStatus
 from typing import Any, Optional, cast
 
 import requests
@@ -38,7 +37,7 @@ from doc_chipper.constants import (
     WARP_INGEST_PARSER_REQUEST_TIMEOUT_SECONDS,
 )
 from doc_chipper.core.document import DocumentInput
-from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.core.exceptions import DocumentParsingError, is_transient_http_status
 from doc_chipper.core.file_types import FileTypeEnum
 from doc_chipper.core.parser import BaseParser
 from doc_chipper.core.settings_schema import (
@@ -329,16 +328,15 @@ class WarpIngestParser(BaseParser):
             logger.error(msg)
             raise DocumentParsingError(msg, is_transient=True) from e
         except RequestException as e:
-            # 4xx (bad request, unsupported media type, auth) are permanent;
-            # 5xx (server error, unavailable) are transient and worth retrying.
+            # 4xx (bad request, unsupported media type, auth) are permanent,
+            # except a busy 408/429; 5xx are transient and worth retrying.
             is_transient = True
             status_code = None
             response_text = ""
             if hasattr(e, "response") and e.response is not None:
                 status_code = e.response.status_code
                 response_text = e.response.text[:REMOTE_SERVICE_ERROR_SNIPPET_CHARS]
-                if HTTPStatus.BAD_REQUEST <= status_code < HTTPStatus.INTERNAL_SERVER_ERROR:
-                    is_transient = False
+                is_transient = is_transient_http_status(status_code)
 
             msg = f"Request to Warp-Ingest parser service failed for document {label}: {e}"
             if status_code:
