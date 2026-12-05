@@ -65,7 +65,7 @@ curl -N -H "X-Access-Key: Qm8…" localhost:8000/v1/jobs/9f1c…/events
 Parse a file locally, without the service:
 
 ```bash
-pip install "os-legal-gremlins[pdf,text] @ git+https://github.com/Open-Source-Legal/Gremlins"
+pip install "os-legal-gremlins[pdf,text]"
 gremlins parse contract.txt --settings '{"text": {"chunkers": [{"name": "paragraph"}]}}' --pretty
 ```
 
@@ -442,6 +442,9 @@ python scripts/e2e_smoke.py --url http://localhost:8000   # against a running co
 
 Tests that need `en_core_web_lg` (the text parser's default model) skip when
 it isn't installed. The Docker image installs it.
+
+Publishing a GitHub release tagged `v<version>` runs CI on that commit and
+uploads the package to PyPI (`.github/workflows/publish.yml`).
 
 ## License
 
