@@ -139,10 +139,10 @@ The payload never includes the result or the access key. With
 Callback URLs must be public `http(s)`; hosts resolving to private, loopback
 or link-local addresses are refused, both at submit and at delivery.
 
-**Retries.** Transient failures (timeouts, 5xx from a parser service,
-connection errors) are retried with exponential backoff up to
+**Retries.** Transient failures (timeouts, connection errors, 5xx or a busy
+408/429 from a parser service) are retried with exponential backoff up to
 `DOC_CHIPPER_MAX_ATTEMPTS`. Permanent failures (corrupt file, unsupported format,
-4xx) fail immediately. `error.transient` in the status says which kind it was.
+any other 4xx) fail immediately. `error.transient` in the status says which kind it was.
 `error.code` says why, when known: `encrypted` (password-protected PDF),
 `corrupt`, or `unsupported`.
 

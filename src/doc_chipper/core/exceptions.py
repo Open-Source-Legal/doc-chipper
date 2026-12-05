@@ -2,8 +2,8 @@
 
 Every component error carries ``is_transient`` so callers (the job worker, or
 an embedding application's own task queue) can decide whether a retry could
-succeed. Transient: network timeouts, 5xx from a remote service. Permanent:
-corrupt input, unsupported format, 4xx from a remote service.
+succeed. Transient: network timeouts, 5xx or a busy 408/429 from a remote
+service. Permanent: corrupt input, unsupported format, any other 4xx.
 
 An error may also carry a ``code`` (a :data:`doc_chipper.extraction.DiagnosticCode`
 such as ``"encrypted"`` or ``"corrupt"``) saying *why* in machine-readable
@@ -14,8 +14,22 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
+from doc_chipper.constants import TRANSIENT_HTTP_CLIENT_ERROR_STATUSES
+
 if TYPE_CHECKING:
     from doc_chipper.extraction import Diagnostic
+
+
+def is_transient_http_status(status_code: int) -> bool:
+    """Whether an HTTP error status from a remote service may succeed on retry.
+
+    4xx means the request itself was rejected, so retrying cannot help, except
+    for the busy statuses in ``TRANSIENT_HTTP_CLIENT_ERROR_STATUSES`` (408,
+    429). 5xx and anything else are transient.
+    """
+    if 400 <= status_code < 500:
+        return status_code in TRANSIENT_HTTP_CLIENT_ERROR_STATUSES
+    return True
 
 
 class DocChipperError(Exception):

@@ -33,8 +33,9 @@ settings that redirect network traffic accordingly.
 ## Errors
 
 Raise `core/exceptions.py` errors with `is_transient` set honestly: `True` for
-timeouts and 5xx (the worker retries), `False` for bad input and 4xx (the job
-fails at once). A parser returning `None` becomes a transient
+timeouts, 5xx and a busy 408/429 (the worker retries), `False` for bad input
+and any other 4xx (the job fails at once). `is_transient_http_status` applies
+that rule to a status code. A parser returning `None` becomes a transient
 `DocumentParsingError`. Enrichers and thumbnailers may raise anything. The
 pipeline then records a warning and a `partial` diagnostic, and continues.
 

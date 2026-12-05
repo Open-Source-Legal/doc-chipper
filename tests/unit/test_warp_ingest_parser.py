@@ -312,6 +312,20 @@ class TestWarpIngestParser:
 
         assert not ctx.value.is_transient
 
+    def test_429_is_transient(self, parser, mock_post):
+        """429 means the service is busy, so the error is retryable."""
+        mock_response = MagicMock()
+        mock_response.status_code = 429
+        mock_response.text = "Too Many Requests"
+        error = RequestException("Too Many Requests")
+        error.response = mock_response
+        mock_post.side_effect = error
+
+        with pytest.raises(DocumentParsingError) as ctx:
+            parser.parse_document(_document())
+
+        assert ctx.value.is_transient
+
     def test_5xx_is_transient(self, parser, mock_post):
         mock_response = MagicMock()
         mock_response.status_code = 503

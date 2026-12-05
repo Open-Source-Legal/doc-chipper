@@ -36,6 +36,9 @@ DOCLING_PARSER_REQUEST_TIMEOUT_SECONDS = 600
 WARP_INGEST_PARSER_REQUEST_TIMEOUT_SECONDS = 3600
 DOCXODUS_PARSER_REQUEST_TIMEOUT_SECONDS = 120
 
+# 4xx statuses that mean "busy, try again" and not "this request is wrong".
+TRANSIENT_HTTP_CLIENT_ERROR_STATUSES = frozenset({408, 429})
+
 # --- Remote parser payload limits ----------------------------------------------
 BYTES_PER_MEGABYTE = 1024 * 1024
 WARP_INGEST_MAX_FILE_SIZE_MB = 200

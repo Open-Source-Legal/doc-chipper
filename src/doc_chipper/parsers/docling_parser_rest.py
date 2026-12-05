@@ -16,7 +16,7 @@ from doc_chipper.constants import (
 )
 from doc_chipper.core.chunked_parser import BaseChunkedParser
 from doc_chipper.core.document import DocumentInput
-from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.core.exceptions import DocumentParsingError, is_transient_http_status
 from doc_chipper.core.file_types import FileTypeEnum
 from doc_chipper.core.settings_schema import (
     PipelineSetting,
@@ -408,13 +408,17 @@ class DoclingParser(BaseChunkedParser):
                 if hasattr(e, "response") and e.response is not None:
                     status_code = e.response.status_code
                     response_text = e.response.text[:500]  # Limit error text length
-                    # 4xx errors are typically permanent (bad request, unauthorized, etc.)
-                    # 5xx errors are typically transient (server error, service unavailable)
-                    if 400 <= status_code < 500:
+                    # 4xx is permanent except 408/429 (service busy); 5xx is
+                    # transient unless the body names a content failure.
+                    if not is_transient_http_status(status_code):
                         is_transient = False
-                    elif response_text and any(
-                        sig in response_text.lower()
-                        for sig in _DOCLING_PERMANENT_FAILURE_SIGNATURES
+                    elif (
+                        status_code >= 500
+                        and response_text
+                        and any(
+                            sig in response_text.lower()
+                            for sig in _DOCLING_PERMANENT_FAILURE_SIGNATURES
+                        )
                     ):
                         # 5xx whose body is a docling content-conversion
                         # failure: the PDF itself is unparseable, so retrying

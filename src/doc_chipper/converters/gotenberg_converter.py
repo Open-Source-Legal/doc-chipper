@@ -11,7 +11,6 @@ HTML, images, ...) without bundling LibreOffice into its own image.
 
 import logging
 from dataclasses import dataclass, field
-from http import HTTPStatus
 
 import requests
 from requests.exceptions import ConnectionError, RequestException, Timeout
@@ -20,7 +19,7 @@ from doc_chipper.constants import (
     DEFAULT_GOTENBERG_SERVICE_URL,
     GOTENBERG_CONVERTER_REQUEST_TIMEOUT_SECONDS,
 )
-from doc_chipper.core.exceptions import FileConversionError
+from doc_chipper.core.exceptions import FileConversionError, is_transient_http_status
 from doc_chipper.core.file_converter import BaseFileConverter
 from doc_chipper.core.settings_schema import (
     PipelineSetting,
@@ -265,7 +264,7 @@ class GotenbergFileConverter(BaseFileConverter):
 
         Raises:
             FileConversionError: transient for timeouts / connection failures /
-                5xx responses, permanent for 4xx responses or a non-PDF body.
+                5xx / 408 / 429 responses, permanent for other 4xx or a non-PDF body.
         """
         service_url = str(all_kwargs.get("service_url") or self.service_url)
         request_timeout = int(all_kwargs.get("request_timeout") or self.request_timeout)
@@ -292,16 +291,15 @@ class GotenbergFileConverter(BaseFileConverter):
             logger.error(msg)
             raise FileConversionError(msg, is_transient=True) from e
         except RequestException as e:
-            # 4xx = the file itself is unconvertible (permanent); 5xx =
-            # service-side trouble that may clear on retry (transient).
+            # 4xx = the file itself is unconvertible (permanent), except a
+            # busy 408/429; 5xx = service-side trouble that may clear on retry.
             is_transient = True
             status_code = None
             response_text = ""
             if e.response is not None:
                 status_code = e.response.status_code
                 response_text = e.response.text[:ERROR_RESPONSE_PREVIEW_CHARS]
-                if HTTPStatus.BAD_REQUEST <= status_code < HTTPStatus.INTERNAL_SERVER_ERROR:
-                    is_transient = False
+                is_transient = is_transient_http_status(status_code)
 
             msg = f"Gotenberg conversion of '{filename}' failed: {e}"
             if status_code:

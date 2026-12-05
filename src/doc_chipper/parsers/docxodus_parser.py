@@ -3,7 +3,6 @@
 import base64
 import logging
 from dataclasses import dataclass, field
-from http import HTTPStatus
 from typing import Any, Optional, cast
 
 import requests
@@ -17,7 +16,7 @@ from doc_chipper.constants import (
     VALID_ANNOTATION_TYPES,
 )
 from doc_chipper.core.document import DocumentInput
-from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.core.exceptions import DocumentParsingError, is_transient_http_status
 from doc_chipper.core.file_types import FileTypeEnum
 from doc_chipper.core.parser import BaseParser
 from doc_chipper.core.settings_schema import (
@@ -191,8 +190,7 @@ class DocxodusServiceParser(BaseParser):
             if hasattr(e, "response") and e.response is not None:
                 status_code = e.response.status_code
                 response_text = e.response.text[:REMOTE_SERVICE_ERROR_SNIPPET_CHARS]
-                if HTTPStatus.BAD_REQUEST <= status_code < HTTPStatus.INTERNAL_SERVER_ERROR:
-                    is_transient = False
+                is_transient = is_transient_http_status(status_code)
 
             msg = f"Request to Docxodus parser service failed for document {label}: {e}"
             if status_code:

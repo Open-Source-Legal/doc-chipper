@@ -292,6 +292,13 @@ class TestGotenbergFileConverter:
         assert "unconvertible file" in str(excinfo.value)
 
     @patch(GOTENBERG_REQUESTS_POST)
+    def test_429_is_transient(self, mock_post):
+        mock_post.return_value = _http_error_response(429, "busy")
+        with pytest.raises(FileConversionError) as excinfo:
+            GotenbergFileConverter().convert_to_pdf(b"x", "a.doc")
+        assert excinfo.value.is_transient
+
+    @patch(GOTENBERG_REQUESTS_POST)
     def test_5xx_is_transient(self, mock_post):
         mock_post.return_value = _http_error_response(503, "overloaded")
         with pytest.raises(FileConversionError) as excinfo:
