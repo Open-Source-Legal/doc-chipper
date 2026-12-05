@@ -6,14 +6,14 @@ from email.message import EmailMessage
 
 import pytest
 
-from gremlins.core.document import DocumentInput
-from gremlins.core.exceptions import ComponentNotFoundError, DocumentParsingError
-from gremlins.expanders.email_expander import EmailExpander, html_to_text
-from gremlins.expanders.zip_expander import ZipExpander
-from gremlins.options import PipelineOptions
-from gremlins.pipeline import run_pipeline
-from gremlins.policy import component_kinds
-from gremlins.registry import ComponentKind
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.exceptions import ComponentNotFoundError, DocumentParsingError
+from doc_chipper.expanders.email_expander import EmailExpander, html_to_text
+from doc_chipper.expanders.zip_expander import ZipExpander
+from doc_chipper.options import PipelineOptions
+from doc_chipper.pipeline import run_pipeline
+from doc_chipper.policy import component_kinds
+from doc_chipper.registry import ComponentKind
 from tests.helpers import make_test_pdf
 
 PARAGRAPHS = {"text": {"chunkers": [{"name": "paragraph"}]}}

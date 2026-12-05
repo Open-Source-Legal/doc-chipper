@@ -9,14 +9,14 @@ from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
-from gremlins.core.document import DocumentInput
-from gremlins.core.exceptions import DocumentEnrichmentError
-from gremlins.core.parser import BaseParser
-from gremlins.enrichers.docx_hidden_content_enricher import DocxHiddenContentEnricher, scan_docx
-from gremlins.enrichers.pdf_redaction_enricher import PdfRedactionEnricher, _is_dark
-from gremlins.options import PipelineOptions
-from gremlins.pipeline import run_pipeline
-from gremlins.utils.pdf_token_extraction import extract_pawls_tokens_from_pdf
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.exceptions import DocumentEnrichmentError
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.enrichers.docx_hidden_content_enricher import DocxHiddenContentEnricher, scan_docx
+from doc_chipper.enrichers.pdf_redaction_enricher import PdfRedactionEnricher, _is_dark
+from doc_chipper.options import PipelineOptions
+from doc_chipper.pipeline import run_pipeline
+from doc_chipper.utils.pdf_token_extraction import extract_pawls_tokens_from_pdf
 from tests.helpers import pdf_document
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

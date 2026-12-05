@@ -4,13 +4,13 @@ import time
 
 import pytest
 
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.pipeline import PipelineResult
-from gremlins.service import webhooks
-from gremlins.service.models import JobOptions, JobRecord, JobStatus
-from gremlins.service.security import hash_access_key
-from gremlins.service.store import BLOB_INPUT, BLOB_RESULT
-from gremlins.service.worker import Worker, pipeline_options_for
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.pipeline import PipelineResult
+from doc_chipper.service import webhooks
+from doc_chipper.service.models import JobOptions, JobRecord, JobStatus
+from doc_chipper.service.security import hash_access_key
+from doc_chipper.service.store import BLOB_INPUT, BLOB_RESULT
+from doc_chipper.service.worker import Worker, pipeline_options_for
 from tests.service.conftest import make_settings
 
 

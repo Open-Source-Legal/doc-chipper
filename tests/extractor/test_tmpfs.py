@@ -1,6 +1,6 @@
 import pytest
 
-from gremlins.extractor.server import ExtractorConfig, filesystem_type, resolve_tmpdir
+from doc_chipper.extractor.server import ExtractorConfig, filesystem_type, resolve_tmpdir
 
 MOUNTS = """\
 sysfs /sys sysfs rw 0 0
@@ -24,7 +24,7 @@ def mounts(tmp_path):
     "path, expected",
     [
         ("/run", "tmpfs"),
-        ("/run/gremlins", "tmpfs"),
+        ("/run/doc-chipper", "tmpfs"),
         ("/run/data/x", "xfs"),  # longest prefix wins
         ("/running", "ext4"),  # not under /run
         ("/mnt/with space/x", "tmpfs"),  # \040 decoded
@@ -53,7 +53,7 @@ def test_without_require_tmpfs_disk_only_warns(tmp_path, mounts, caplog):
 
 
 def test_tmpdir_from_environment(tmp_path, monkeypatch, mounts):
-    monkeypatch.setenv("GREMLINS_TMPDIR", str(tmp_path))
+    monkeypatch.setenv("DOC_CHIPPER_TMPDIR", str(tmp_path))
     assert resolve_tmpdir(ExtractorConfig(), mounts)[0] == str(tmp_path.resolve())
 
 

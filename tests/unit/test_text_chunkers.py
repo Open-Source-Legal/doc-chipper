@@ -10,7 +10,7 @@ from __future__ import annotations
 from itertools import pairwise
 from unittest import TestCase
 
-from gremlins.parsers.text_chunkers import (
+from doc_chipper.parsers.text_chunkers import (
     PARAGRAPH_CHUNK_LABEL,
     SLIDING_WINDOW_CHUNK_LABEL,
     BaseTextChunker,

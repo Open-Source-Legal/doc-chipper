@@ -12,14 +12,14 @@ from importlib.metadata import EntryPoint, entry_points
 
 import pytest
 
-from gremlins import registry as registry_module
-from gremlins.constants import DEFAULT_PARSERS, DEFAULT_THUMBNAILERS
-from gremlins.converters.gotenberg_converter import GotenbergFileConverter
-from gremlins.core.exceptions import ComponentNotFoundError
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.parser import BaseParser
-from gremlins.parsers.oc_text_parser import TxtParser
-from gremlins.registry import (
+from doc_chipper import registry as registry_module
+from doc_chipper.constants import DEFAULT_PARSERS, DEFAULT_THUMBNAILERS
+from doc_chipper.converters.gotenberg_converter import GotenbergFileConverter
+from doc_chipper.core.exceptions import ComponentNotFoundError
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.parsers.oc_text_parser import TxtParser
+from doc_chipper.registry import (
     ComponentInfo,
     ComponentKind,
     get_component_class,
@@ -60,7 +60,7 @@ def test_every_builtin_loads_as_its_kind(kind):
 
 def test_describe_includes_schema_and_types():
     info = list_components(ComponentKind.CONVERTER)["gotenberg"].describe()
-    assert info["class_path"] == "gremlins.converters.gotenberg_converter.GotenbergFileConverter"
+    assert info["class_path"] == "doc_chipper.converters.gotenberg_converter.GotenbergFileConverter"
     assert set(info["settings_schema"]) == {
         "service_url",
         "request_timeout",
@@ -84,7 +84,7 @@ def test_parser_file_types_listed():
 def test_resolve_by_name_and_class_path():
     assert get_component_class(ComponentKind.PARSER, "text") is TxtParser
     assert (
-        get_component_class(ComponentKind.PARSER, "gremlins.parsers.oc_text_parser.TxtParser")
+        get_component_class(ComponentKind.PARSER, "doc_chipper.parsers.oc_text_parser.TxtParser")
         is TxtParser
     )
     assert get_component_class(ComponentKind.CONVERTER, "gotenberg") is GotenbergFileConverter
@@ -94,7 +94,7 @@ def test_class_paths_can_be_disallowed():
     with pytest.raises(ComponentNotFoundError):
         get_component_class(
             ComponentKind.PARSER,
-            "gremlins.parsers.oc_text_parser.TxtParser",
+            "doc_chipper.parsers.oc_text_parser.TxtParser",
             allow_class_paths=False,
         )
 
@@ -107,7 +107,8 @@ def test_unknown_name_lists_registered():
 def test_wrong_kind_rejected():
     with pytest.raises(ComponentNotFoundError, match="BaseParser"):
         get_component_class(
-            ComponentKind.PARSER, "gremlins.converters.gotenberg_converter.GotenbergFileConverter"
+            ComponentKind.PARSER,
+            "doc_chipper.converters.gotenberg_converter.GotenbergFileConverter",
         )
 
 
@@ -128,9 +129,9 @@ def test_get_parser_passes_settings():
 
 
 def test_top_level_get_parser():
-    import gremlins
+    import doc_chipper
 
-    assert isinstance(gremlins.get_parser("markdown"), BaseParser)
+    assert isinstance(doc_chipper.get_parser("markdown"), BaseParser)
 
 
 def test_refresh_rediscovers():
@@ -144,7 +145,7 @@ def test_refresh_rediscovers():
 # ---------------------------------------------------------------------------
 #
 # OC scanned packages for subclasses and exposed ``get_components_by_mimetype``
-# / ``get_parsers_for_filetype`` / ``get_metadata_for_component``. Gremlins
+# / ``get_parsers_for_filetype`` / ``get_metadata_for_component``. Doc Chipper
 # discovers through entry points and exposes type support via each class's
 # ``supported_file_types`` (surfaced by ``ComponentInfo.describe()``), so the
 # equivalents below filter ``describe()`` output and inject fake entry points.
@@ -245,10 +246,10 @@ def test_discovery_is_cached_until_refresh(monkeypatch):
         get_component_class(ComponentKind.PARSER, "text")
         get_component_class(ComponentKind.PARSER, "docling")
         list_components(ComponentKind.PARSER)
-        assert calls == ["gremlins.parsers"]
+        assert calls == ["doc_chipper.parsers"]
         refresh()
         list_components(ComponentKind.PARSER)
-        assert calls == ["gremlins.parsers", "gremlins.parsers"]
+        assert calls == ["doc_chipper.parsers", "doc_chipper.parsers"]
     finally:
         monkeypatch.undo()
         refresh()
@@ -283,17 +284,17 @@ class BrokenSchemaParser(PluginParser):
         )
 
 
-def _fake_entry_point(name: str, value: str, group: str = "gremlins.parsers") -> EntryPoint:
+def _fake_entry_point(name: str, value: str, group: str = "doc_chipper.parsers") -> EntryPoint:
     return EntryPoint(name=name, value=value, group=group)
 
 
 @pytest.fixture
 def fake_plugins(monkeypatch):
-    """Install fake ``gremlins.parsers`` entry points; restore real discovery after."""
+    """Install fake ``doc_chipper.parsers`` entry points; restore real discovery after."""
 
     def install(*eps: EntryPoint):
         def fake_entry_points(*, group):
-            if group == "gremlins.parsers":
+            if group == "doc_chipper.parsers":
                 return list(eps)
             return entry_points(group=group)
 
@@ -331,7 +332,7 @@ def test_duplicate_entry_point_keeps_first(fake_plugins, caplog):
         _fake_entry_point("test_parser", "tests.unit.test_registry:PluginParser"),
         _fake_entry_point("test_parser", "tests.unit.test_registry:OtherPluginParser"),
     )
-    with caplog.at_level(logging.WARNING, logger="gremlins.registry"):
+    with caplog.at_level(logging.WARNING, logger="doc_chipper.registry"):
         resolved = get_component_class(ComponentKind.PARSER, "test_parser")
     assert resolved is PluginParser
     assert "Duplicate parsers entry point 'test_parser'" in caplog.text
@@ -339,7 +340,9 @@ def test_duplicate_entry_point_keeps_first(fake_plugins, caplog):
 
 def test_non_parser_plugin_rejected_on_load(fake_plugins):
     fake_plugins(
-        _fake_entry_point("bogus", "gremlins.converters.gotenberg_converter:GotenbergFileConverter")
+        _fake_entry_point(
+            "bogus", "doc_chipper.converters.gotenberg_converter:GotenbergFileConverter"
+        )
     )
     with pytest.raises(ComponentNotFoundError, match="BaseParser"):
         get_component_class(ComponentKind.PARSER, "bogus")
@@ -354,7 +357,7 @@ def test_describe_survives_broken_settings_schema(caplog):
         name="broken",
         target="tests.unit.test_registry:BrokenSchemaParser",
     )
-    with caplog.at_level(logging.WARNING, logger="gremlins.registry"):
+    with caplog.at_level(logging.WARNING, logger="doc_chipper.registry"):
         described = info.describe()
     assert described["settings_schema"] == {}
     assert described["name"] == "broken"

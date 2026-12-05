@@ -7,19 +7,19 @@ from unittest.mock import MagicMock, patch
 
 from requests.exceptions import ConnectionError, RequestException, Timeout
 
-from gremlins.constants import DOCLING_PARSER_REQUEST_TIMEOUT_SECONDS
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.parsers.docling_parser_rest import (
+from doc_chipper.constants import DOCLING_PARSER_REQUEST_TIMEOUT_SECONDS
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.parsers.docling_parser_rest import (
     DoclingParser,
     maybe_add_cloud_run_auth,
 )
-from gremlins.types.dicts import BoundingBoxPythonType
+from doc_chipper.types.dicts import BoundingBoxPythonType
 from tests.helpers import pdf_document
 
-PAGE_COUNT_PATCH = "gremlins.core.chunked_parser.get_pdf_page_count"
-REQUESTS_POST_PATCH = "gremlins.parsers.docling_parser_rest.requests.post"
-EXTRACT_IMAGES_PATCH = "gremlins.parsers.docling_parser_rest.extract_images_from_pdf"
-CROP_IMAGE_PATCH = "gremlins.parsers.docling_parser_rest.crop_image_from_pdf"
+PAGE_COUNT_PATCH = "doc_chipper.core.chunked_parser.get_pdf_page_count"
+REQUESTS_POST_PATCH = "doc_chipper.parsers.docling_parser_rest.requests.post"
+EXTRACT_IMAGES_PATCH = "doc_chipper.parsers.docling_parser_rest.extract_images_from_pdf"
+CROP_IMAGE_PATCH = "doc_chipper.parsers.docling_parser_rest.crop_image_from_pdf"
 
 # Placeholder bytes: get_pdf_page_count is patched in the parse tests, so the
 # payload is never inspected as a real PDF before it is posted.
@@ -29,7 +29,7 @@ MOCK_PDF_BYTES = b"mock pdf content"
 def _fake_google_modules() -> dict[str, types.ModuleType]:
     """Stub ``google.auth.transport.requests`` / ``google.oauth2.id_token``.
 
-    ``google-auth`` is an optional extra (``gremlins[gcp]``); stubbing the
+    ``google-auth`` is an optional extra (``doc-chipper[gcp]``); stubbing the
     modules lets the Cloud Run auth tests run without it installed.
     """
     google = types.ModuleType("google")
@@ -893,7 +893,7 @@ class TestDoclingParserTimeoutDefault(TestCase):
     """The parser timeout default must agree with the shared constant.
 
     The timeout lives in one place — ``DOCLING_PARSER_REQUEST_TIMEOUT_SECONDS``
-    in ``gremlins.constants`` — and is referenced by the ``DoclingParser``
+    in ``doc_chipper.constants`` — and is referenced by the ``DoclingParser``
     dataclass field. This guards against a future edit re-introducing a
     hardcoded literal that silently diverges from the shared constant.
     """
@@ -935,7 +935,7 @@ class TestDoclingParserFlagSettings(TestCase):
 
 
 class TestDoclingCloudRunAuth(TestCase):
-    """Cloud Run IAM auth attached to Docling requests (``gremlins.utils.cloud``).
+    """Cloud Run IAM auth attached to Docling requests (``doc_chipper.utils.cloud``).
 
     OpenContracts carried a duplicate ``DoclingParser._maybe_add_cloud_run_auth``
     staticmethod that the parser never called; the parser uses the shared
@@ -949,7 +949,7 @@ class TestDoclingCloudRunAuth(TestCase):
 
     @patch(PAGE_COUNT_PATCH, return_value=1)
     @patch(REQUESTS_POST_PATCH)
-    @patch("gremlins.parsers.docling_parser_rest.maybe_add_cloud_run_auth")
+    @patch("doc_chipper.parsers.docling_parser_rest.maybe_add_cloud_run_auth")
     def test_parser_passes_service_url_and_force_flag(self, mock_auth, mock_post, _mock_page_count):
         """The parser routes its request headers through the shared helper."""
         mock_auth.side_effect = lambda url, headers, force=False: {

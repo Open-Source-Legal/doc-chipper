@@ -4,8 +4,8 @@ import base64
 import hashlib
 from copy import deepcopy
 
-from gremlins.extraction import ImageOutput
-from gremlins.images import hoist_images, image_ref, inline_images
+from doc_chipper.extraction import ImageOutput
+from doc_chipper.images import hoist_images, image_ref, inline_images
 
 PNG = b"\x89PNG\r\n\x1a\nfake-png"
 JPEG = b"\xff\xd8\xfffake-jpeg"
@@ -51,7 +51,7 @@ def test_hoist_moves_bytes_out_and_dedupes():
     assert images[png_hash] == ImageOutput(data=PNG, format="png")
     tokens = [t for p in hoisted["pawls_file_content"] for t in p["tokens"] if t.get("is_image")]
     assert all("base64_data" not in t for t in tokens)
-    assert tokens[0]["image_path"] == image_ref(png_hash) == f"gremlins-image:{png_hash}"
+    assert tokens[0]["image_path"] == image_ref(png_hash) == f"doc-chipper-image:{png_hash}"
     # The input export is not modified.
     assert original == _export()
 

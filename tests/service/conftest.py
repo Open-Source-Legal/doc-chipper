@@ -2,10 +2,10 @@ import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 
-from gremlins.service.app import create_app
-from gremlins.service.config import ServiceSettings
-from gremlins.service.store import MemoryJobStore, RedisJobStore
-from gremlins.service.worker import Worker
+from doc_chipper.service.app import create_app
+from doc_chipper.service.config import ServiceSettings
+from doc_chipper.service.store import MemoryJobStore, RedisJobStore
+from doc_chipper.service.worker import Worker
 
 TTL = 3600
 LEASE = 30

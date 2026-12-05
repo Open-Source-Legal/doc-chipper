@@ -3,7 +3,7 @@
 Ported from OpenContracts' ``test_remote_ingest_parsers.py``. OpenContracts
 had two parse paths — the server path that loaded a ``Document`` row and read
 Django storage, and the remote-ingest worker path that parsed raw bytes — and
-those tests pinned the two to produce identical exports. Gremlins only has the
+those tests pinned the two to produce identical exports. Doc Chipper only has the
 bytes path, so the ports assert the equivalent invariants: the public entry
 points (``run_pipeline``, ``parse_document``, ``parse_pdf_bytes``) agree with
 each other, route on MIME type rather than filename, and emit exports whose
@@ -11,7 +11,7 @@ offsets, IDs and links are self-consistent.
 
 The remote-ingest CLI/worker machinery those tests also covered (checkpoint
 identities, ledger, multipart upload, metadata envelopes, config-file
-redaction, ``normalize_and_validate_export``) has no Gremlins counterpart and
+redaction, ``normalize_and_validate_export``) has no Doc Chipper counterpart and
 is not ported.
 """
 
@@ -20,12 +20,12 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from gremlins.core.document import DocumentInput
-from gremlins.parsers.docling_parser_rest import DoclingParser
-from gremlins.parsers.docxodus_parser import DocxodusServiceParser
-from gremlins.parsers.oc_text_parser import TxtParser
-from gremlins.parsers.warp_ingest_parser import WarpIngestParser
-from gremlins.pipeline import PipelineOptions, run_pipeline
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.parsers.docling_parser_rest import DoclingParser
+from doc_chipper.parsers.docxodus_parser import DocxodusServiceParser
+from doc_chipper.parsers.oc_text_parser import TxtParser
+from doc_chipper.parsers.warp_ingest_parser import WarpIngestParser
+from doc_chipper.pipeline import PipelineOptions, run_pipeline
 from tests.helpers import make_test_pdf
 from tests.unit.test_docxodus_parser import make_minimal_docx
 from tests.unit.test_warp_ingest_parser import _sample_export
@@ -138,7 +138,7 @@ class TestDocxHeadless:
         )
         parser = DocxodusServiceParser(environ={})
         with patch(
-            "gremlins.parsers.docxodus_parser.requests.post",
+            "doc_chipper.parsers.docxodus_parser.requests.post",
             return_value=_fresh_json_response(self._camel_payload()),
         ) as post:
             via_document = parser.parse_document(document)
@@ -192,13 +192,13 @@ class TestPdfHeadless:
         [
             (
                 DoclingParser,
-                "gremlins.parsers.docling_parser_rest",
+                "doc_chipper.parsers.docling_parser_rest",
                 {"service_url": "http://parser/parse", "extract_images": False},
                 False,
             ),
             (
                 WarpIngestParser,
-                "gremlins.parsers.warp_ingest_parser",
+                "doc_chipper.parsers.warp_ingest_parser",
                 {"service_url": "http://parser/parse", "api_key": "private-key"},
                 True,
             ),

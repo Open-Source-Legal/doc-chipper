@@ -2,21 +2,34 @@
 
 ## Unreleased
 
+### Renamed to Doc Chipper
+
+- The project was called Gremlins and had no release under that name. Every
+  name changed with it:
+  - distribution `doc-chipper`, import package `doc_chipper`, command
+    `doc-chipper`;
+  - entry-point groups `doc_chipper.<kind>`;
+  - environment variables `DOC_CHIPPER_*`;
+  - `DocChipperError`, `DocChipperClient`, `DocChipperJobFailed`;
+  - webhook headers `X-Doc-Chipper-Signature` and `X-Doc-Chipper-Timestamp`;
+  - image paths `doc-chipper-image:<content_hash>`;
+  - provenance key `doc_chipper_version`.
+
 ### License
 
-- Gremlins is now MIT-licensed. It was AGPL-3.0-only. MIT projects such as
+- Doc Chipper is now MIT-licensed. It was AGPL-3.0-only. MIT projects such as
   OpenContracts can import it as a library. `NOTICE` lists the licences of the
   optional `[msg]` and `[pst]` dependencies.
 
-### Mail containers ([#3](https://github.com/Open-Source-Legal/Gremlins/issues/3))
+### Mail containers ([#3](https://github.com/Open-Source-Legal/doc-chipper/issues/3))
 
 - `mbox`, `msg` and `pst` expanders return bounded children without running
   extraction on them. PST preserves folder paths; MSG shares email metadata
   and body handling. MSG and PST readers are optional `[msg]` / `[pst]` extras.
 
-### Stampers ([#2](https://github.com/Open-Source-Legal/Gremlins/issues/2))
+### Stampers ([#2](https://github.com/Open-Source-Legal/doc-chipper/issues/2))
 
-- **A new component kind, `gremlins.stampers`,** marks exported files so a
+- **A new component kind, `doc_chipper.stampers`,** marks exported files so a
   leaked copy can be traced back to its export. `stamp(document, token,
   **options)` embeds a caller-signed, opaque token; `read(document)` returns it.
   - `pdf`: XMP and Info entries as an incremental update. Optional invisible
@@ -26,22 +39,22 @@
   - `image`: a PNG `tEXt` chunk or a JPEG XMP segment, pixel data untouched.
 - Stamps never change text, token positions or structure, and are
   deterministic. Restamping replaces the earlier stamp.
-- Library: `gremlins.stamping.stamp_document` / `read_stamp`. Extractor: new
+- Library: `doc_chipper.stamping.stamp_document` / `read_stamp`. Extractor: new
   `stamp` and `read_stamp` ops, with `ExtractorClient.stamp` / `read_stamp`.
 - Restamping handles XML namespace aliases and office-renamed DOCX parts.
   DOCX reads and copies are bounded; invisible PDF stamps remain readable
   after metadata stripping, and visible marks respect cropped pages.
 
-### Stateless extraction for embedders ([#1](https://github.com/Open-Source-Legal/Gremlins/issues/1))
+### Stateless extraction for embedders ([#1](https://github.com/Open-Source-Legal/doc-chipper/issues/1))
 
-- **Stateless extractor (G1).** `gremlins extractor` is a warm worker process
+- **Stateless extractor (G1).** `doc-chipper extractor` is a warm worker process
   that talks over stdio or a Unix socket and persists nothing. It returns the
   export, the thumbnail and the converted PDF. See [docs/extractor.md](docs/extractor.md).
 - **Coded diagnostics (G2).** `diagnostics: [{code, page?, detail}]` sits next
   to `warnings`. The codes are `encrypted`, `corrupt`, `unsupported`, `partial`
   and `ocr_low_confidence`.
 - **Offsets and provenance (G5).** PAWLs tokens can carry their character span
-  in `content`. Each result records the Gremlins version, the components used,
+  in `content`. Each result records the Doc Chipper version, the components used,
   the parser service image digests and a hash of the settings (secrets excluded).
 - **Images out of line (G6).** Images can come back as separate outputs instead
   of base64 inside tokens, and PAWLs can be compacted. Both are on by default in
@@ -51,7 +64,7 @@
 - **Expanders (G3).** A new component kind with `email` (`.eml`) and `zip`.
   Each returns the container's record plus its children, and the caller drives
   any recursion. MSG, MBOX and PST are tracked in
-  [#3](https://github.com/Open-Source-Legal/Gremlins/issues/3).
+  [#3](https://github.com/Open-Source-Legal/doc-chipper/issues/3).
 - **Hidden content and redactions (G4).** `docx_hidden_content` flags tracked
   changes, comments and hidden text at document level (`doc_labels` plus a
   diagnostic). Span-level flags wait on Docxodus emitting revision offsets.

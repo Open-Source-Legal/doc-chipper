@@ -3,8 +3,8 @@
 from typing import Optional
 from unittest import TestCase
 
-from gremlins.core.chunk_reassembler import ChunkReassembler
-from gremlins.types.dicts import OpenContractDocExport
+from doc_chipper.core.chunk_reassembler import ChunkReassembler
+from doc_chipper.types.dicts import OpenContractDocExport
 from tests.unit.test_chunked_parser import _make_chunk_result
 
 
@@ -275,7 +275,7 @@ class TestResidualOrphansNeverFatal(TestCase):
             page_offset=0,
             chunk_index=0,
         )
-        with self.assertLogs("gremlins.core.chunk_reassembler", level="WARNING") as cm:
+        with self.assertLogs("doc_chipper.core.chunk_reassembler", level="WARNING") as cm:
             result = r.finalize()
         # The annotation is preserved; the dangling parent_id is logged, not fatal.
         self.assertEqual(len(result["labelled_text"]), 1)

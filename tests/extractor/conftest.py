@@ -3,8 +3,8 @@ import threading
 
 import pytest
 
-from gremlins.extractor.client import ExtractorClient
-from gremlins.extractor.server import Extractor, ExtractorConfig
+from doc_chipper.extractor.client import ExtractorClient
+from doc_chipper.extractor.server import Extractor, ExtractorConfig
 from tests.extractor.stubs import register_stubs
 
 

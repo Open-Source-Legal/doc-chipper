@@ -2,15 +2,15 @@
 
 import pytest
 
-from gremlins.core.exceptions import ComponentNotFoundError
-from gremlins.options import InvalidOptions, PipelineOptions
-from gremlins.policy import (
+from doc_chipper.core.exceptions import ComponentNotFoundError
+from doc_chipper.options import InvalidOptions, PipelineOptions
+from doc_chipper.policy import (
     SettingsRejected,
     check_settings,
     component_kinds,
     is_network_setting,
 )
-from gremlins.registry import ComponentKind
+from doc_chipper.registry import ComponentKind
 
 
 def test_from_dict_defaults():
@@ -85,7 +85,7 @@ def test_component_kinds_resolves_requested_and_adds_defaults():
 
 
 def test_component_kinds_refuses_class_paths_when_disallowed():
-    options = PipelineOptions.from_dict({"parser": "gremlins.parsers.oc_text_parser.TxtParser"})
+    options = PipelineOptions.from_dict({"parser": "doc_chipper.parsers.oc_text_parser.TxtParser"})
     with pytest.raises(ComponentNotFoundError):
         component_kinds(options)
 
@@ -100,7 +100,7 @@ def test_check_settings_matches_service_policy():
 
 
 def test_service_security_reexports_core_policy():
-    from gremlins.service import security
+    from doc_chipper.service import security
 
     assert security.JobSettingsRejected is SettingsRejected
     assert security.check_job_settings is check_settings

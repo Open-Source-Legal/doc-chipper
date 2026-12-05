@@ -9,12 +9,12 @@ from unittest.mock import patch
 import pytest
 from requests.exceptions import ConnectionError, HTTPError, Timeout
 
-from gremlins.constants import BYTES_PER_MEGABYTE, DOCX_MIME_TYPE
-from gremlins.core.document import DocumentInput
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.parsers.docxodus_parser import DocxodusServiceParser
+from doc_chipper.constants import BYTES_PER_MEGABYTE, DOCX_MIME_TYPE
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.parsers.docxodus_parser import DocxodusServiceParser
 
-_POST_PATH = "gremlins.parsers.docxodus_parser.requests.post"
+_POST_PATH = "doc_chipper.parsers.docxodus_parser.requests.post"
 
 
 def make_minimal_docx() -> bytes:

@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 from unittest import TestCase
 
-from gremlins.core.base_component import PipelineComponentBase
-from gremlins.core.settings_schema import (
+from doc_chipper.core.base_component import PipelineComponentBase
+from doc_chipper.core.settings_schema import (
     ConfigurationError,
     PipelineSetting,
     SettingType,
@@ -301,7 +301,7 @@ class TestCreateSettingsInstance(TestCase):
 class TestPipelineComponentBaseWithSettingsSchema(TestCase):
     """Test PipelineComponentBase integration with Settings schema.
 
-    OC patched ``get_component_settings`` to avoid DB access; Gremlins passes
+    OC patched ``get_component_settings`` to avoid DB access; Doc Chipper passes
     explicit settings / an isolated ``environ`` instead.
     """
 

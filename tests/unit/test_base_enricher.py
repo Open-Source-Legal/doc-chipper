@@ -4,9 +4,9 @@ from typing import ClassVar, cast
 
 import pytest
 
-from gremlins.core.enricher import BaseEnricher
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.types.dicts import OpenContractDocExport
+from doc_chipper.core.enricher import BaseEnricher
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.types.dicts import OpenContractDocExport
 from tests.helpers import pdf_document, text_document
 
 

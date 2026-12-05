@@ -2,7 +2,7 @@
 
 Ported from OpenContracts' ``test_thumbnails.py`` (which drove the
 ``extract_thumbnail`` Celery task and asserted on the saved ``Document.icon``)
-and ``test_text_thumbnails.py`` (``create_text_thumbnail``). Gremlins has no
+and ``test_text_thumbnails.py`` (``create_text_thumbnail``). Doc Chipper has no
 task or icon field, so the thumbnailers are exercised through
 ``generate_thumbnail(document)`` and the returned image bytes are inspected.
 """
@@ -15,17 +15,17 @@ from typing import Any, ClassVar, Optional
 import pytest
 from PIL import Image
 
-from gremlins.constants import DOCX_MIME_TYPE
-from gremlins.core.document import DocumentInput
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.thumbnailer import (
+from doc_chipper.constants import DOCX_MIME_TYPE
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.core.thumbnailer import (
     DEFAULT_THUMBNAIL_DIMENSIONS,
     BaseThumbnailGenerator,
 )
-from gremlins.thumbnailers.docx_thumbnailer import DocxThumbnailGenerator
-from gremlins.thumbnailers.pdf_thumbnailer import PdfThumbnailGenerator
-from gremlins.thumbnailers.text_thumbnailer import TextThumbnailGenerator
-from gremlins.utils.files import create_text_thumbnail
+from doc_chipper.thumbnailers.docx_thumbnailer import DocxThumbnailGenerator
+from doc_chipper.thumbnailers.pdf_thumbnailer import PdfThumbnailGenerator
+from doc_chipper.thumbnailers.text_thumbnailer import TextThumbnailGenerator
+from doc_chipper.utils.files import create_text_thumbnail
 from tests.helpers import SAMPLE_PDF_FILE_ONE_PATH, pdf_document, text_document
 
 DEFAULT_SIZE = (DEFAULT_THUMBNAIL_DIMENSIONS["width"], DEFAULT_THUMBNAIL_DIMENSIONS["height"])

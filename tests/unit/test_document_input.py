@@ -4,9 +4,9 @@ import dataclasses
 
 import pytest
 
-from gremlins.constants import OCTET_STREAM_MIME_TYPE
-from gremlins.core.document import DocumentInput, guess_mime_type
-from gremlins.core.file_types import (
+from doc_chipper.constants import OCTET_STREAM_MIME_TYPE
+from doc_chipper.core.document import DocumentInput, guess_mime_type
+from doc_chipper.core.file_types import (
     FILE_TYPE_TO_MIME,
     LEGACY_MIME_ALIASES,
     MIME_TO_FILE_TYPE,

@@ -1,7 +1,7 @@
-"""End-to-end smoke test against a running Gremlins stack.
+"""End-to-end smoke test against a running Doc Chipper stack.
 
     docker compose --profile parsers --profile warp-ingest up -d
-    python scripts/e2e_smoke.py --url http://localhost:8000 --api-key "$GREMLINS_API_KEYS"
+    python scripts/e2e_smoke.py --url http://localhost:8000 --api-key "$DOC_CHIPPER_API_KEYS"
 
 Exercises, over real HTTP:
   * TXT via the default text parser, collected by POLLING
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import httpx
 
-from gremlins.client import GremlinsClient
+from doc_chipper.client import DocChipperClient
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 
@@ -72,7 +72,7 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=300)
     args = ap.parse_args()
 
-    client = GremlinsClient(args.url, api_key=args.api_key or None, timeout=args.timeout)
+    client = DocChipperClient(args.url, api_key=args.api_key or None, timeout=args.timeout)
 
     print("1. TXT, default parser, polling")
     job = client.submit(FIXTURES / "sample_contract.txt", thumbnail=True)

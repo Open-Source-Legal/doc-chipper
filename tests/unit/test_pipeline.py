@@ -1,4 +1,4 @@
-"""Tests for ``gremlins.pipeline``: the enricher chain and the full run.
+"""Tests for ``doc_chipper.pipeline``: the enricher chain and the full run.
 
 The run_enrichers tests are ported from OpenContracts'
 ``test_enricher_pipeline.py``; the ``process_document`` wiring tests there map
@@ -10,20 +10,20 @@ from typing import Any, ClassVar, cast
 
 import pytest
 
-from gremlins.constants import TOKEN_LABEL
-from gremlins.core.document import DocumentInput
-from gremlins.core.enricher import BaseEnricher
-from gremlins.core.exceptions import (
+from doc_chipper.constants import TOKEN_LABEL
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.enricher import BaseEnricher
+from doc_chipper.core.exceptions import (
     ComponentNotFoundError,
     DocumentParsingError,
     FileConversionError,
 )
-from gremlins.core.file_converter import BaseFileConverter
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.parser import BaseParser
-from gremlins.core.thumbnailer import BaseThumbnailGenerator
-from gremlins.pipeline import PipelineOptions, resolve_parser_name, run_enrichers, run_pipeline
-from gremlins.types.dicts import OpenContractDocExport
+from doc_chipper.core.file_converter import BaseFileConverter
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.core.thumbnailer import BaseThumbnailGenerator
+from doc_chipper.pipeline import PipelineOptions, resolve_parser_name, run_enrichers, run_pipeline
+from doc_chipper.types.dicts import OpenContractDocExport
 from tests.helpers import make_test_pdf, pdf_document, text_document
 
 

@@ -3,8 +3,8 @@ import hmac
 
 import pytest
 
-from gremlins.registry import ComponentKind
-from gremlins.service.security import (
+from doc_chipper.registry import ComponentKind
+from doc_chipper.service.security import (
     JobSettingsRejected,
     UnsafeCallbackURL,
     access_key_matches,

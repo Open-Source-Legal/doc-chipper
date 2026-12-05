@@ -7,7 +7,7 @@ Ported from OpenContracts' ``test_compact_pawls.py``.
 
 from unittest import TestCase
 
-from gremlins.utils.compact_pawls import (
+from doc_chipper.utils.compact_pawls import (
     compact_pawls_pages,
     expand_pawls_pages,
     is_compact_pawls_format,

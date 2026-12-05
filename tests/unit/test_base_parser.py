@@ -2,7 +2,7 @@
 
 Ported from OpenContracts' ``test_base_pipeline_parser.py``. OC exercised the
 parser through the Celery ``ingest_doc`` task and persisted the export with
-``save_parsed_data``; Gremlins parsers are storage-free, so these tests call
+``save_parsed_data``; Doc Chipper parsers are storage-free, so these tests call
 ``parse_document`` directly with a :class:`DocumentInput` and assert on the
 kwargs the implementation receives and the export it returns.
 """
@@ -13,12 +13,12 @@ from unittest.mock import patch
 
 import pytest
 
-from gremlins.core.document import DocumentInput
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.parser import BaseParser
-from gremlins.core.settings_schema import PipelineSetting, SettingType
-from gremlins.types.dicts import (
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.core.settings_schema import PipelineSetting, SettingType
+from doc_chipper.types.dicts import (
     OpenContractDocExport,
     OpenContractsAnnotationPythonType,
     OpenContractsRelationshipPythonType,
@@ -151,7 +151,7 @@ def test_mock_parser_relationship_export_returned_unchanged():
     """A parser returning annotations + relationships hands them back as-is.
 
     OC additionally persisted them via save_parsed_data (dropped: storage is
-    the caller's job in Gremlins).
+    the caller's job in Doc Chipper).
     """
     annotation_data = [
         {
@@ -286,7 +286,7 @@ class TestSupports:
 def test_parse_document_logs_redacted_kwargs(caplog):
     parser = MockParser(component_settings={"api_key": "super-secret"}, environ={})
     with patch.object(MockParser, "_parse_document_impl", return_value=_minimal_export()):
-        with caplog.at_level("INFO", logger="gremlins.core.parser"):
+        with caplog.at_level("INFO", logger="doc_chipper.core.parser"):
             parser.parse_document(_doc())
     assert "super-secret" not in caplog.text
     assert "MockParser" in caplog.text

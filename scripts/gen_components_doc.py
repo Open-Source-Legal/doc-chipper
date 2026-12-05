@@ -3,7 +3,7 @@
 python scripts/gen_components_doc.py > docs/components.md
 """
 
-from gremlins.registry import ComponentKind, list_components
+from doc_chipper.registry import ComponentKind, list_components
 
 
 def main() -> None:

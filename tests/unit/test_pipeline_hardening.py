@@ -1,26 +1,26 @@
-"""Transient/permanent error classification for Gremlins components.
+"""Transient/permanent error classification for Doc Chipper components.
 
 Ported from OpenContracts' ``test_pipeline_hardening.py``. Only the
-``DocumentParsingError`` tests apply to Gremlins; they are parametrized over
-every :class:`GremlinsError` subclass since all component errors share the
+``DocumentParsingError`` tests apply to Doc Chipper; they are parametrized over
+every :class:`DocChipperError` subclass since all component errors share the
 ``is_transient`` contract. The Docling timeout/5xx classification tests live
 with the Docling parser tests; the rest of the original module covered
-Django/Celery document-state bookkeeping that Gremlins does not have.
+Django/Celery document-state bookkeeping that Doc Chipper does not have.
 """
 
 import pytest
 
-from gremlins.core.exceptions import (
+from doc_chipper.core.exceptions import (
     ComponentNotFoundError,
+    DocChipperError,
     DocumentEnrichmentError,
     DocumentParsingError,
     DocumentThumbnailError,
     FileConversionError,
-    GremlinsError,
 )
 
 ERROR_CLASSES = [
-    GremlinsError,
+    DocChipperError,
     DocumentParsingError,
     FileConversionError,
     DocumentThumbnailError,
@@ -50,7 +50,7 @@ def test_permanent_error(error_cls):
 def test_error_inheritance(error_cls):
     error = error_cls("Test")
     assert isinstance(error, Exception)
-    assert isinstance(error, GremlinsError)
+    assert isinstance(error, DocChipperError)
 
 
 @pytest.mark.parametrize("error_cls", ERROR_CLASSES[1:])
@@ -68,4 +68,4 @@ def test_component_not_found_is_lookup_error():
     """Registry misses are LookupErrors, not component (retryable) errors."""
     error = ComponentNotFoundError("nope")
     assert isinstance(error, LookupError)
-    assert not isinstance(error, GremlinsError)
+    assert not isinstance(error, DocChipperError)

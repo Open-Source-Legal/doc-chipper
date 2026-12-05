@@ -3,7 +3,7 @@ Tests for the PDF token extraction utility module.
 
 Ported from OpenContracts' ``test_pdf_token_extraction.py``. The Django
 ``default_storage`` sink was replaced by the pluggable
-:mod:`gremlins.utils.image_store`; the ImageStore tests at the bottom of this
+:mod:`doc_chipper.utils.image_store`; the ImageStore tests at the bottom of this
 module cover that seam.
 
 Tests cover:
@@ -26,8 +26,8 @@ import pytest
 from shapely.geometry import box
 from shapely.strtree import STRtree
 
-from gremlins.utils.image_store import ImageStore, get_image_store, set_image_store
-from gremlins.utils.pdf_token_extraction import (
+from doc_chipper.utils.image_store import ImageStore, get_image_store, set_image_store
+from doc_chipper.utils.pdf_token_extraction import (
     crop_image_from_pdf,
     extract_images_from_pdf,
     extract_pawls_tokens_from_pdf,
@@ -462,9 +462,9 @@ class TestExtractImagesFromPdf(TestCase):
         # After issue #1498, extract_images_from_pdf renders the page once via
         # _render_pdf_page and crops via _crop_region_from_rendered_page.
         with (
-            patch("gremlins.utils.pdf_token_extraction._render_pdf_page") as mock_render,
+            patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page") as mock_render,
             patch(
-                "gremlins.utils.pdf_token_extraction._crop_region_from_rendered_page"
+                "doc_chipper.utils.pdf_token_extraction._crop_region_from_rendered_page"
             ) as mock_crop,
         ):
             mock_render.return_value = mock_pil_image
@@ -520,7 +520,7 @@ class TestExtractImagesFromPdf(TestCase):
 class TestCropImageFromPdf(TestCase):
     """Tests for the crop_image_from_pdf function."""
 
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_crop_image_returns_image_token(self, mock_crop_region):
         """Test that crop_image_from_pdf returns a valid image token."""
         # Mock the cropped PIL image
@@ -550,7 +550,7 @@ class TestCropImageFromPdf(TestCase):
         self.assertIn("base64_data", image_token)
         self.assertIn("content_hash", image_token)
 
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_crop_image_returns_none_on_failure(self, mock_crop_region):
         """Test that crop_image_from_pdf returns None when cropping fails."""
         mock_crop_region.return_value = None
@@ -561,7 +561,7 @@ class TestCropImageFromPdf(TestCase):
 
         self.assertIsNone(image_token)
 
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_crop_image_handles_swapped_coordinates(self, mock_crop_region):
         """Test that crop_image_from_pdf handles swapped left/right or top/bottom."""
         mock_pil_image = MagicMock()
@@ -581,8 +581,8 @@ class TestCropImageFromPdf(TestCase):
         self.assertEqual(image_token["x"], 100)  # Swapped back
         self.assertEqual(image_token["y"], 100)
 
-    @patch("gremlins.utils.pdf_token_extraction._save_image_to_storage")
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._save_image_to_storage")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_crop_image_saves_to_storage(self, mock_crop_region, mock_save):
         """Test that crop_image_from_pdf saves to storage when storage_path is provided."""
         mock_pil_image = MagicMock()
@@ -611,8 +611,8 @@ class TestCropImageFromPdf(TestCase):
         self.assertEqual(image_token["image_path"], "documents/123/images/page_0_img_0.jpg")
         self.assertNotIn("base64_data", image_token)
 
-    @patch("gremlins.utils.pdf_token_extraction._save_image_to_storage")
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._save_image_to_storage")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_crop_image_falls_back_to_base64_on_storage_failure(self, mock_crop_region, mock_save):
         """Test that crop_image_from_pdf falls back to base64 when storage save fails."""
         mock_pil_image = MagicMock()
@@ -658,7 +658,7 @@ class TestImageHelperFunctions(TestCase):
 
         self.assertEqual(result, "SGVsbG8gV29ybGQ=")
 
-    @patch("gremlins.utils.pdf_token_extraction._load_image_from_storage")
+    @patch("doc_chipper.utils.pdf_token_extraction._load_image_from_storage")
     def test_get_image_as_base64_loads_from_storage(self, mock_load):
         """Test that get_image_as_base64 loads from storage when image_path is present."""
         # Mock storage to return image bytes
@@ -680,7 +680,7 @@ class TestImageHelperFunctions(TestCase):
         # Should return base64 encoded bytes
         self.assertEqual(result, "SGVsbG8gV29ybGQ=")
 
-    @patch("gremlins.utils.pdf_token_extraction._load_image_from_storage")
+    @patch("doc_chipper.utils.pdf_token_extraction._load_image_from_storage")
     def test_get_image_as_base64_returns_none_when_storage_fails(self, mock_load):
         """Test that get_image_as_base64 returns None when storage load fails."""
         mock_load.return_value = None
@@ -828,7 +828,7 @@ class TestExtractImagesMemoryBound(TestCase):
         mock.crop = MagicMock(side_effect=_crop)
         return mock
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_page_rendered_only_once_per_page_with_multiple_images(
         self, mock_pdfplumber_open, mock_render
@@ -862,7 +862,7 @@ class TestExtractImagesMemoryBound(TestCase):
             f"{mock_render.call_count} renders for 5 images on 1 page.",
         )
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_render_count_equals_pages_not_images(self, mock_pdfplumber_open, mock_render):
         """
@@ -893,7 +893,7 @@ class TestExtractImagesMemoryBound(TestCase):
             f" got {mock_render.call_count}.",
         )
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_rendered_page_is_closed_after_each_page(self, mock_pdfplumber_open, mock_render):
         """
@@ -927,7 +927,7 @@ class TestExtractImagesMemoryBound(TestCase):
                 "would accumulate as RSS across pages.",
             )
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_pdfplumber_page_cache_flushed_between_pages(self, mock_pdfplumber_open, mock_render):
         """
@@ -957,8 +957,8 @@ class TestExtractImagesMemoryBound(TestCase):
                 "per-page caches would accumulate across the iteration.",
             )
 
-    @patch("gremlins.utils.pdf_token_extraction.gc.collect")
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction.gc.collect")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_gc_collect_runs_between_pages(self, mock_pdfplumber_open, mock_render, mock_gc):
         """
@@ -990,7 +990,7 @@ class TestExtractImagesMemoryBound(TestCase):
             "RSS may grow with page count under default CPython GC thresholds.",
         )
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_per_image_buffers_closed_eagerly(self, mock_pdfplumber_open, mock_render):
         """
@@ -1024,7 +1024,7 @@ class TestExtractImagesMemoryBound(TestCase):
                 "decoded image bytes would briefly double in RSS.",
             )
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_extract_handles_synthetic_large_document(self, mock_pdfplumber_open, mock_render):
         """
@@ -1064,7 +1064,7 @@ class TestExtractImagesMemoryBound(TestCase):
             "Page render count exceeded page count; per-image rasterisation regressed.",
         )
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_rgba_image_original_closed_before_rebind(self, mock_pdfplumber_open, mock_render):
         """
@@ -1119,7 +1119,7 @@ class TestExtractImagesMemoryBound(TestCase):
         # The converted image is closed by the finally block
         converted_image.close.assert_called()
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_la_mode_image_original_closed_before_rebind(self, mock_pdfplumber_open, mock_render):
         """
@@ -1160,7 +1160,7 @@ class TestExtractImagesMemoryBound(TestCase):
         original_image.close.assert_called()
         converted_image.close.assert_called()
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_p_mode_image_original_closed_before_rebind(self, mock_pdfplumber_open, mock_render):
         """
@@ -1200,7 +1200,7 @@ class TestExtractImagesMemoryBound(TestCase):
         original_image.close.assert_called()
         converted_image.close.assert_called()
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_rgb_image_skips_conversion_no_spurious_close(self, mock_pdfplumber_open, mock_render):
         """
@@ -1236,7 +1236,7 @@ class TestExtractImagesMemoryBound(TestCase):
         # But the image must still be closed in the finally block
         rgb_image.close.assert_called()
 
-    @patch("gremlins.utils.pdf_token_extraction._render_pdf_page")
+    @patch("doc_chipper.utils.pdf_token_extraction._render_pdf_page")
     @patch("pdfplumber.open")
     def test_size_limit_stops_extraction_and_sets_flag(self, mock_pdfplumber_open, mock_render):
         """
@@ -1273,7 +1273,7 @@ class TestExtractImagesMemoryBound(TestCase):
         rendered_page.crop = MagicMock(side_effect=lambda _: _make_small_image())
         mock_render.return_value = rendered_page
 
-        patch_target = "gremlins.utils.pdf_token_extraction.MAX_TOTAL_IMAGES_SIZE_BYTES"
+        patch_target = "doc_chipper.utils.pdf_token_extraction.MAX_TOTAL_IMAGES_SIZE_BYTES"
         with patch(patch_target, 150):
             result = extract_images_from_pdf(b"fake pdf bytes")
 
@@ -1292,7 +1292,7 @@ class TestCloseQuietly(TestCase):
 
     def test_close_quietly_calls_close(self):
         """Test that _close_quietly calls close() on objects that have it."""
-        from gremlins.utils.pdf_token_extraction import _close_quietly
+        from doc_chipper.utils.pdf_token_extraction import _close_quietly
 
         mock_obj = MagicMock()
         _close_quietly(mock_obj)
@@ -1300,14 +1300,14 @@ class TestCloseQuietly(TestCase):
 
     def test_close_quietly_handles_none(self):
         """Test that _close_quietly silently handles None."""
-        from gremlins.utils.pdf_token_extraction import _close_quietly
+        from doc_chipper.utils.pdf_token_extraction import _close_quietly
 
         # Should not raise
         _close_quietly(None)
 
     def test_close_quietly_handles_object_without_close(self):
         """Test that _close_quietly handles objects without a close() method."""
-        from gremlins.utils.pdf_token_extraction import _close_quietly
+        from doc_chipper.utils.pdf_token_extraction import _close_quietly
 
         # Should not raise
         _close_quietly("not closeable")
@@ -1315,7 +1315,7 @@ class TestCloseQuietly(TestCase):
 
     def test_close_quietly_swallows_close_exceptions(self):
         """Test that _close_quietly swallows exceptions raised by close()."""
-        from gremlins.utils.pdf_token_extraction import _close_quietly
+        from doc_chipper.utils.pdf_token_extraction import _close_quietly
 
         mock_obj = MagicMock()
         mock_obj.close.side_effect = RuntimeError("close failed")
@@ -1334,7 +1334,7 @@ class TestCropImageFromPdfModeConversion(TestCase):
     before the reference is rebound to the converted copy.
     """
 
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_rgba_image_original_closed_in_crop_function(self, mock_crop_region):
         """
         crop_image_from_pdf must close the original RGBA image before
@@ -1365,7 +1365,7 @@ class TestCropImageFromPdfModeConversion(TestCase):
         # The result is still a valid image token
         self.assertIsNotNone(result)
 
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_la_image_original_closed_in_crop_function(self, mock_crop_region):
         """Same contract for LA-mode images in crop_image_from_pdf."""
         original_image = MagicMock()
@@ -1390,7 +1390,7 @@ class TestCropImageFromPdfModeConversion(TestCase):
         original_image.close.assert_called()
         self.assertIsNotNone(result)
 
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_p_mode_image_original_closed_in_crop_function(self, mock_crop_region):
         """Same contract for P (palette) mode images in crop_image_from_pdf."""
         original_image = MagicMock()
@@ -1415,7 +1415,7 @@ class TestCropImageFromPdfModeConversion(TestCase):
         original_image.close.assert_called()
         self.assertIsNotNone(result)
 
-    @patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+    @patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
     def test_pil_image_closed_after_getvalue_in_crop_function(self, mock_crop_region):
         """
         crop_image_from_pdf must close the PIL image and BytesIO buffer
@@ -1505,7 +1505,7 @@ def test_set_and_clear_image_store():
     assert get_image_store() is None
 
 
-@patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+@patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
 def test_crop_registered_store_receives_path_and_bytes(mock_crop_region, image_store):
     _mock_crop(mock_crop_region)
 
@@ -1518,7 +1518,7 @@ def test_crop_registered_store_receives_path_and_bytes(mock_crop_region, image_s
     assert "base64_data" not in token
 
 
-@patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+@patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
 def test_crop_png_uses_png_extension(mock_crop_region, image_store):
     _mock_crop(mock_crop_region)
 
@@ -1530,7 +1530,7 @@ def test_crop_png_uses_png_extension(mock_crop_region, image_store):
     assert token["image_path"] == "p/page_0_img_0.png"
 
 
-@patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+@patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
 def test_crop_no_store_registered_falls_back_to_base64(mock_crop_region):
     _mock_crop(mock_crop_region)
 
@@ -1540,7 +1540,7 @@ def test_crop_no_store_registered_falls_back_to_base64(mock_crop_region):
     assert "image_path" not in token
 
 
-@patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+@patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
 def test_crop_store_save_raising_falls_back_to_base64(mock_crop_region):
     _mock_crop(mock_crop_region)
     set_image_store(FakeImageStore(raise_on_save=True))
@@ -1551,7 +1551,7 @@ def test_crop_store_save_raising_falls_back_to_base64(mock_crop_region):
     assert "image_path" not in token
 
 
-@patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+@patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
 def test_crop_store_save_returning_none_falls_back_to_base64(mock_crop_region):
     _mock_crop(mock_crop_region)
     set_image_store(FakeImageStore(save_result="none"))
@@ -1562,7 +1562,7 @@ def test_crop_store_save_returning_none_falls_back_to_base64(mock_crop_region):
     assert "image_path" not in token
 
 
-@patch("gremlins.utils.pdf_token_extraction._crop_pdf_region")
+@patch("doc_chipper.utils.pdf_token_extraction._crop_pdf_region")
 def test_crop_without_storage_path_never_touches_store(mock_crop_region, image_store):
     _mock_crop(mock_crop_region)
 
@@ -1647,13 +1647,13 @@ def test_get_image_as_base64_store_missing_path_returns_none(image_store):
 
 
 def test_size_limit_constants_read_from_env(monkeypatch):
-    """Settings-driven constants (Django settings in OC) now come from GREMLINS_* env vars."""
-    import gremlins.utils.pdf_token_extraction as mod
+    """Settings-driven constants (Django settings in OC) now come from DOC_CHIPPER_* env vars."""
+    import doc_chipper.utils.pdf_token_extraction as mod
 
-    monkeypatch.setenv("GREMLINS_MAX_IMAGE_SIZE_BYTES", "123")
-    monkeypatch.setenv("GREMLINS_MAX_TOTAL_IMAGES_SIZE_BYTES", "456")
-    monkeypatch.setenv("GREMLINS_IMAGE_EXTRACTION_DPI", "72")
-    monkeypatch.setenv("GREMLINS_IMAGE_EXTRACTION_GC_INTERVAL_PAGES", "5")
+    monkeypatch.setenv("DOC_CHIPPER_MAX_IMAGE_SIZE_BYTES", "123")
+    monkeypatch.setenv("DOC_CHIPPER_MAX_TOTAL_IMAGES_SIZE_BYTES", "456")
+    monkeypatch.setenv("DOC_CHIPPER_IMAGE_EXTRACTION_DPI", "72")
+    monkeypatch.setenv("DOC_CHIPPER_IMAGE_EXTRACTION_GC_INTERVAL_PAGES", "5")
     try:
         importlib.reload(mod)
         assert mod.MAX_IMAGE_SIZE_BYTES == 123

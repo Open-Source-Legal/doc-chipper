@@ -1,7 +1,7 @@
 """Tests for :class:`TxtParser` output (ported from OC's test_txt_ingestor_pipeline).
 
 OpenContracts exercised TxtParser through the full Celery ``ingest_doc`` task
-and asserted on the persisted database rows. Gremlins parsers return the
+and asserted on the persisted database rows. Doc Chipper parsers return the
 export instead of persisting it, so these tests assert on the export itself:
 labels, span annotations, offsets and content.
 
@@ -14,15 +14,15 @@ from __future__ import annotations
 
 import pytest
 
-from gremlins.constants import DEFAULT_SENTENCE_CHUNKER_MODEL, SPAN_LABEL
-from gremlins.parsers.oc_text_parser import DEFAULT_CHUNKERS, TxtParser
-from gremlins.parsers.text_chunkers import (
+from doc_chipper.constants import DEFAULT_SENTENCE_CHUNKER_MODEL, SPAN_LABEL
+from doc_chipper.parsers.oc_text_parser import DEFAULT_CHUNKERS, TxtParser
+from doc_chipper.parsers.text_chunkers import (
     PARAGRAPH_CHUNK_LABEL,
     SENTENCE_CHUNK_LABEL,
     SLIDING_WINDOW_CHUNK_LABEL,
     SentenceChunker,
 )
-from gremlins.types.enums import LabelType
+from doc_chipper.types.enums import LabelType
 from tests.helpers import SAMPLE_TXT_FILE_ONE_PATH, requires_spacy_model, text_document
 
 # Small English model used to exercise the sentence path when the (large)
@@ -154,7 +154,7 @@ def test_resolve_chunkers_falls_back_on_empty_override():
 @requires_spacy_model(SMALL_SENTENCE_MODEL)
 def test_resolve_chunkers_falls_back_on_empty_override_small_model(monkeypatch):
     """Fallback logic, exercised with the default recipe pinned to the small model."""
-    from gremlins.parsers import oc_text_parser
+    from doc_chipper.parsers import oc_text_parser
 
     small_default = [{"name": "sentence", "model": SMALL_SENTENCE_MODEL}]
     monkeypatch.setattr(oc_text_parser, "DEFAULT_CHUNKERS", small_default)

@@ -3,11 +3,11 @@ images, diagnostics, provenance and coded errors."""
 
 import pytest
 
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.extraction import Diagnostic, Extraction, ImageOutput, Provenance
-from gremlins.service.models import JobOptions, JobRecord, JobStatus
-from gremlins.service.store import BLOB_CONVERTED, image_blob
-from gremlins.service.worker import Worker, pipeline_options_for
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.extraction import Diagnostic, Extraction, ImageOutput, Provenance
+from doc_chipper.service.models import JobOptions, JobRecord, JobStatus
+from doc_chipper.service.store import BLOB_CONVERTED, image_blob
+from doc_chipper.service.worker import Worker, pipeline_options_for
 from tests.service.conftest import make_settings
 from tests.service.test_api import _key, _submit
 from tests.service.test_worker import _queue_job
@@ -15,7 +15,7 @@ from tests.service.test_worker import _queue_job
 PDF = b"%PDF-1.7 converted"
 IMAGE = b"\x89PNG-bytes"
 PROVENANCE = Provenance(
-    gremlins_version="0.1.0",
+    doc_chipper_version="0.1.0",
     components={"parser": "stub=x:Stub"},
     service_images={"stub": "sha256:abc"},
     settings_hash="f" * 64,
