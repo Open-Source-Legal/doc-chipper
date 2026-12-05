@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Gremlins (`os-legal-gremlins`, package `gremlins` under `src/`) is OpenContracts' document-parsing pipeline extracted into a standalone project: a Python library of parsers/converters/enrichers/thumbnailers plus an HTTP job service (FastAPI API + Redis-backed workers). The contract is bytes in → `OpenContractDocExport` out (`gremlins/types/dicts.py`), the same TypedDict OpenContracts imports — keep its shape compatible. Code ported from OpenContracts is MIT-derived (see `NOTICE`); the project itself is AGPL-3.0.
+Gremlins (`os-legal-gremlins`, package `gremlins` under `src/`) is OpenContracts' document-parsing pipeline extracted into a standalone project: a Python library of parsers/converters/enrichers/thumbnailers plus an HTTP job service (FastAPI API + Redis-backed workers). The contract is bytes in → `OpenContractDocExport` out (`gremlins/types/dicts.py`), the same TypedDict OpenContracts imports — keep its shape compatible. Gremlins is MIT-licensed, like the OpenContracts code it was ported from (see `NOTICE`).
 
 ## Commands
 

@@ -7,13 +7,12 @@ name = "os-legal-gremlins"
 version = "0.1.0"
 description = "Stateless, containerized document parsing service and framework (PDF, DOCX, TXT, Markdown) extracted from OpenContracts."
 readme = "README.md"
-license = "AGPL-3.0-only"
+license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 authors = [{ name = "Open Source Legal" }]
 keywords = ["pdf", "parsing", "document-processing", "pawls", "docling", "opencontracts"]
 classifiers = [
-  "License :: OSI Approved :: GNU Affero General Public License v3",
   "Programming Language :: Python :: 3",
   "Topic :: Text Processing",
 ]
