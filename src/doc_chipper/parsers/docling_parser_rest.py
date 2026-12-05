@@ -30,6 +30,7 @@ from doc_chipper.types.dicts import (
     TokenIdPythonType,
 )
 from doc_chipper.utils.cloud import maybe_add_cloud_run_auth
+from doc_chipper.utils.logging import redact_sensitive_kwargs
 from doc_chipper.utils.pdf_token_extraction import (
     crop_image_from_pdf,
     extract_images_from_pdf,
@@ -330,7 +331,7 @@ class DoclingParser(BaseChunkedParser):
         chunk_label = f"chunk {chunk_index + 1}/{total_chunks}" if total_chunks > 1 else "full"
         logger.info(
             f"DoclingParser - Parsing doc {document.label} ({chunk_label}) "
-            f"with effective kwargs: {all_kwargs}"
+            f"with effective kwargs: {redact_sensitive_kwargs(all_kwargs)}"
         )
 
         # Get settings from all_kwargs (which includes component_settings and
