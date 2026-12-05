@@ -6,6 +6,6 @@ from tests.extractor.stubs import register_stubs
 
 if __name__ == "__main__":
     register_stubs()
-    from gremlins.extractor.__main__ import main
+    from doc_chipper.extractor.__main__ import main
 
     sys.exit(main(sys.argv[1:]))

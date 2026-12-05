@@ -1,8 +1,8 @@
 """Per-token character offsets (G5) and their compact-PAWLs encoding."""
 
-from gremlins.utils.compact_pawls import compact_pawls_pages, expand_pawls_pages
-from gremlins.utils.pdf_token_extraction import extract_pawls_tokens_from_pdf
-from gremlins.utils.token_offsets import assign_token_offsets
+from doc_chipper.utils.compact_pawls import compact_pawls_pages, expand_pawls_pages
+from doc_chipper.utils.pdf_token_extraction import extract_pawls_tokens_from_pdf
+from doc_chipper.utils.token_offsets import assign_token_offsets
 from tests.helpers import SAMPLE_PDF_FILE_ONE_PATH
 
 

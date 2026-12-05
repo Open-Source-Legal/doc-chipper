@@ -7,10 +7,10 @@ import tempfile
 
 import pytest
 
-import gremlins
-from gremlins.extractor.client import ExtractorError
-from gremlins.extractor.protocol import Part, encode_frame, read_frame
-from gremlins.extractor.server import ExtractorConfig
+import doc_chipper
+from doc_chipper.extractor.client import ExtractorError
+from doc_chipper.extractor.protocol import Part, encode_frame, read_frame
+from doc_chipper.extractor.server import ExtractorConfig
 
 PARAGRAPHS = {"settings": {"text": {"chunkers": [{"name": "paragraph"}]}}}
 
@@ -21,7 +21,7 @@ def test_hello_extract_shutdown(run_extractor):
 
     hello = client.hello()
     assert hello["ok"] is True
-    assert hello["version"] == gremlins.__version__
+    assert hello["version"] == doc_chipper.__version__
     assert hello["protocol"] == 1
     assert hello["pid"] == os.getpid()
     assert "text" in {c["name"] for c in hello["components"]["parsers"]}
@@ -92,7 +92,7 @@ def test_transient_error_is_flagged(run_extractor):
     "options, error_type",
     [
         ({"parser": "nope"}, "ComponentNotFoundError"),
-        ({"parser": "gremlins.parsers.oc_text_parser.TxtParser"}, "ComponentNotFoundError"),
+        ({"parser": "doc_chipper.parsers.oc_text_parser.TxtParser"}, "ComponentNotFoundError"),
         ({"allow_class_paths": True}, "InvalidOptions"),
         ({"settings": {"docling": {"service_url": "http://169.254.169.254"}}}, "SettingsRejected"),
     ],
@@ -163,7 +163,7 @@ def test_per_request_tempdir_is_removed_before_the_response(run_extractor, base_
 
 
 def test_temp_cleanup_failure_stops_the_process(run_extractor, monkeypatch):
-    from gremlins.extractor import server
+    from doc_chipper.extractor import server
 
     def refuse(path):
         raise OSError("read-only")
@@ -228,7 +228,7 @@ def test_extractor_defaults_separate_images_compact_pawls_and_offsets(run_extrac
     assert result.images[png_hash].type == "image/png"
     page = result.export["pawls_file_content"]["p"][0]
     assert page["o"] == [0, 6, None]
-    assert page["t"][2][5]["p"] == f"gremlins-image:{png_hash}"
+    assert page["t"][2][5]["p"] == f"doc-chipper-image:{png_hash}"
     assert b"base64" not in json.dumps(result.export).encode()
     assert result.diagnostics == [
         {
@@ -312,22 +312,22 @@ def test_orphaned_request_dirs_are_swept_but_locked_ones_kept(base_tmpdir):
     import sys
     import time
 
-    from gremlins.extractor.server import LOCK_FILE, Extractor
+    from doc_chipper.extractor.server import LOCK_FILE, Extractor
 
     # Left by a SIGKILLed process: lock file present, nobody holds it.
-    orphan = base_tmpdir / "gremlins-req-dead"
+    orphan = base_tmpdir / "doc-chipper-req-dead"
     orphan.mkdir()
     (orphan / LOCK_FILE).touch()
     (orphan / "plaintext.txt").write_text("secret")
     # A crash before the lock existed, long ago.
-    old = base_tmpdir / "gremlins-req-old"
+    old = base_tmpdir / "doc-chipper-req-old"
     old.mkdir()
     os.utime(old, (time.time() - 3600, time.time() - 3600))
     # Just created by a sibling that is about to lock it.
-    fresh = base_tmpdir / "gremlins-req-fresh"
+    fresh = base_tmpdir / "doc-chipper-req-fresh"
     fresh.mkdir()
     # In use by a live sibling process (another PID namespace would look the same).
-    busy = base_tmpdir / "gremlins-req-busy"
+    busy = base_tmpdir / "doc-chipper-req-busy"
     busy.mkdir()
     (busy / LOCK_FILE).touch()
     holder = subprocess.Popen(
@@ -355,7 +355,7 @@ def test_orphaned_request_dirs_are_swept_but_locked_ones_kept(base_tmpdir):
 
 
 def test_request_dir_is_locked_while_in_use(base_tmpdir):
-    from gremlins.extractor.server import _in_use, request_tempdir
+    from doc_chipper.extractor.server import _in_use, request_tempdir
 
     with request_tempdir(str(base_tmpdir)) as path:
         assert _in_use(path)
@@ -392,6 +392,8 @@ def test_stamp_rejects_bad_requests_and_keeps_serving(run_extractor):
         client.stamp(_png(), "image/png", "bad\ntoken")
     assert excinfo.value.type == "DocumentStampError"
     with pytest.raises(ExtractorError) as excinfo:
-        client.stamp(_png(), "image/png", "tok", stamper="gremlins.stampers.pdf_stamper.PdfStamper")
+        client.stamp(
+            _png(), "image/png", "tok", stamper="doc_chipper.stampers.pdf_stamper.PdfStamper"
+        )
     assert excinfo.value.type == "ComponentNotFoundError"
     assert client.read_stamp(client.stamp(_png(), "image/png", "ok"), "image/png") == "ok"

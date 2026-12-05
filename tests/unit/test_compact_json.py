@@ -1,21 +1,21 @@
 """
-Tests for gremlins.utils.compact_json encode/decode, format detection,
+Tests for doc_chipper.utils.compact_json encode/decode, format detection,
 and v1↔v2 conversion helpers.
 
 Ported from OpenContracts' ``test_compact_json.py``. The Django-model
 integration tests (``Annotation.save()`` auto-compact, ``Annotation.clean()``
-validation, ``QuerySet.update()`` bypass) are omitted: Gremlins has no
+validation, ``QuerySet.update()`` bypass) are omitted: Doc Chipper has no
 Annotation model or database.
 """
 
 from unittest import TestCase
 from unittest.mock import patch
 
-from gremlins.constants import (
+from doc_chipper.constants import (
     COMPACT_JSON_MAX_RANGE_SPAN,
     COMPACT_JSON_MAX_TOTAL_TOKENS,
 )
-from gremlins.utils.compact_json import (
+from doc_chipper.utils.compact_json import (
     compact_annotation_json,
     decode_token_ranges,
     encode_token_ranges,
@@ -723,7 +723,7 @@ class TestHasAnyTokens(TestCase):
 class TestDecodeEdgePaths(TestCase):
     """Cover decode_token_ranges error handling and truncation logging."""
 
-    @patch("gremlins.utils.compact_json.logger")
+    @patch("doc_chipper.utils.compact_json.logger")
     def test_truncation_emits_warning_log(self, mock_logger):
         """Verify that decode_token_ranges logs a warning when truncating."""
         # Build a range string with many small ranges that collectively exceed

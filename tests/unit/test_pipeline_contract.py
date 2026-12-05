@@ -10,21 +10,21 @@ from typing import ClassVar, cast
 import pytest
 from pypdf import PdfWriter
 
-from gremlins.core.enricher import BaseEnricher
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.parser import BaseParser
-from gremlins.core.settings_schema import (
+from doc_chipper.core.enricher import BaseEnricher
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.core.settings_schema import (
     PipelineSetting,
     SettingType,
     service_image_digest_setting,
 )
-from gremlins.core.thumbnailer import BaseThumbnailGenerator
-from gremlins.extraction import Diagnostic
-from gremlins.options import PipelineOptions
-from gremlins.pipeline import run_pipeline
-from gremlins.types.dicts import OpenContractDocExport
-from gremlins.utils.pdf_checks import inspect_pdf
+from doc_chipper.core.thumbnailer import BaseThumbnailGenerator
+from doc_chipper.extraction import Diagnostic
+from doc_chipper.options import PipelineOptions
+from doc_chipper.pipeline import run_pipeline
+from doc_chipper.types.dicts import OpenContractDocExport
+from doc_chipper.utils.pdf_checks import inspect_pdf
 from tests.helpers import make_test_pdf, pdf_document
 
 PNG = b"\x89PNG-bytes"
@@ -168,7 +168,7 @@ def test_fatal_errors_carry_the_diagnostics_collected_so_far():
 
 
 def test_unroutable_type_is_unsupported():
-    from gremlins.core.document import DocumentInput
+    from doc_chipper.core.document import DocumentInput
 
     with pytest.raises(DocumentParsingError) as excinfo:
         run_pipeline(DocumentInput(data=b"x", filename="a.xyz"))
@@ -219,7 +219,7 @@ def test_provenance_identifies_components():
         "parser": f"{PARSER}={__name__}:ReportingParser",
         "enricher.0": f"{__name__}.SeeingEnricher={__name__}:SeeingEnricher",
     }
-    assert provenance.gremlins_version
+    assert provenance.doc_chipper_version
     assert len(provenance.settings_hash) == 64
     assert provenance.service_images == {}
 
@@ -271,7 +271,7 @@ def test_separate_images_compact_pawls_and_offsets():
     assert pawls["v"] == 2
     page = pawls["p"][0]
     assert page["o"] == [0, 6, None]
-    assert page["t"][2][5]["p"] == f"gremlins-image:{png_hash}"
+    assert page["t"][2][5]["p"] == f"doc-chipper-image:{png_hash}"
     assert "b64" not in page["t"][2][5]
     # Enrichers saw the full, inline export (with offsets already assigned).
     seen = SeeingEnricher.seen[0]

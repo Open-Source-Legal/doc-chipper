@@ -11,16 +11,16 @@ from unittest.mock import MagicMock, patch
 import pytest
 from requests.exceptions import ConnectionError, RequestException, Timeout
 
-from gremlins.constants import BYTES_PER_MEGABYTE, WARP_INGEST_PARSER_REQUEST_TIMEOUT_SECONDS
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.parsers.warp_ingest_parser import (
+from doc_chipper.constants import BYTES_PER_MEGABYTE, WARP_INGEST_PARSER_REQUEST_TIMEOUT_SECONDS
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.parsers.warp_ingest_parser import (
     WARP_INGEST_API_KEY_HEADER,
     WarpIngestParser,
 )
 from tests.helpers import pdf_document
 
-_POST_PATH = "gremlins.parsers.warp_ingest_parser.requests.post"
-_AUTH_PATH = "gremlins.parsers.warp_ingest_parser.maybe_add_cloud_run_auth"
+_POST_PATH = "doc_chipper.parsers.warp_ingest_parser.requests.post"
+_AUTH_PATH = "doc_chipper.parsers.warp_ingest_parser.maybe_add_cloud_run_auth"
 
 _PDF_CONTENT = b"%PDF-1.7\n1 0 obj\n<</Type/Catalog>>\nendobj\n%%EOF\n"
 
@@ -215,12 +215,12 @@ class TestWarpIngestParser:
                 "get_component_settings",
                 return_value={"api_key": "super-secret-key-xyz", "apply_ocr": False},
             ),
-            caplog.at_level("INFO", logger="gremlins.core.parser"),
+            caplog.at_level("INFO", logger="doc_chipper.core.parser"),
         ):
             parser.parse_document(_document())
 
         joined = "\n".join(
-            r.getMessage() for r in caplog.records if r.name == "gremlins.core.parser"
+            r.getMessage() for r in caplog.records if r.name == "doc_chipper.core.parser"
         )
         assert "super-secret-key-xyz" not in joined
         assert "***" in joined

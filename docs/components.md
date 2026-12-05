@@ -8,7 +8,7 @@ Settings resolve per field: explicit per-job/`component_settings` value → envi
 
 ### `docling` — Docling Parser (REST)
 
-`gremlins.parsers.docling_parser_rest.DoclingParser` · handles: pdf
+`doc_chipper.parsers.docling_parser_rest.DoclingParser` · handles: pdf
 
 Parses PDF documents using Docling microservice API.
 
@@ -34,7 +34,7 @@ Parses PDF documents using Docling microservice API.
 
 ### `docxodus` — Docxodus Parser (REST)
 
-`gremlins.parsers.docxodus_parser.DocxodusServiceParser` · handles: docx
+`doc_chipper.parsers.docxodus_parser.DocxodusServiceParser` · handles: docx
 
 Parses DOCX documents using Docxodus microservice API.
 
@@ -48,7 +48,7 @@ Parses DOCX documents using Docxodus microservice API.
 
 ### `llamaparse` — LlamaParse Parser
 
-`gremlins.parsers.llamaparse_parser.LlamaParseParser` · handles: pdf
+`doc_chipper.parsers.llamaparse_parser.LlamaParseParser` · handles: pdf
 
 Parses PDF documents using the LlamaParse API with layout extraction.
 
@@ -69,7 +69,7 @@ Parses PDF documents using the LlamaParse API with layout extraction.
 
 ### `markdown` — Markdown Parser
 
-`gremlins.parsers.oc_markdown_parser.MarkdownParser` · handles: md
+`doc_chipper.parsers.oc_markdown_parser.MarkdownParser` · handles: md
 
 Stores markdown/CAML files without NLP processing.
 
@@ -77,7 +77,7 @@ _No settings._
 
 ### `text` — Text Parser
 
-`gremlins.parsers.oc_text_parser.TxtParser` · handles: txt
+`doc_chipper.parsers.oc_text_parser.TxtParser` · handles: txt
 
 Parses plain text documents and splits them into configurable structural chunks (sentences, paragraphs, sliding windows).
 
@@ -87,7 +87,7 @@ Parses plain text documents and splits them into configurable structural chunks 
 
 ### `warp_ingest` — Warp-Ingest Parser (REST)
 
-`gremlins.parsers.warp_ingest_parser.WarpIngestParser` · handles: pdf
+`doc_chipper.parsers.warp_ingest_parser.WarpIngestParser` · handles: pdf
 
 Parses PDF documents using a Warp-Ingest microservice — a deterministic, rule-based parser that renders directly to the OpenContracts format.
 
@@ -108,7 +108,7 @@ Parses PDF documents using a Warp-Ingest microservice — a deterministic, rule-
 
 ### `gotenberg` — Gotenberg PDF Converter
 
-`gremlins.converters.gotenberg_converter.GotenbergFileConverter` · handles: 123, 602, abw, bib, bmp, cdr, cgm, cmx, csv, cwk, dbf, dif, doc, docm, dot, dotm, dotx, dxf, emf, eps, epub, fodg, fodp, fods, fodt, gif, htm, html, hwp, jpeg, jpg, key, ltx, lwp, mcw, met, mml, mw, numbers, odd, odg, odm, odp, ods, odt, otg, oth, otp, ots, ott, pages, pbm, pcd, pct, pcx, pdb, pgm, png, pot, potm, potx, ppm, pps, ppt, pptm, pptx, psd, psw, pub, pwp, pxl, ras, rtf, sda, sdc, sdd, sdp, sdw, sgl, slk, smf, stc, std, sti, stw, svg, svm, swf, sxc, sxd, sxg, sxi, sxm, sxw, tga, tif, tiff, uof, uop, uos, uot, vdx, vor, vsd, vsdm, vsdx, wb2, wk1, wks, wmf, wpd, wpg, wps, xbm, xhtml, xls, xlsb, xlsm, xlsx, xlt, xltm, xltx, xlw, xml, xpm, zabw
+`doc_chipper.converters.gotenberg_converter.GotenbergFileConverter` · handles: 123, 602, abw, bib, bmp, cdr, cgm, cmx, csv, cwk, dbf, dif, doc, docm, dot, dotm, dotx, dxf, emf, eps, epub, fodg, fodp, fods, fodt, gif, htm, html, hwp, jpeg, jpg, key, ltx, lwp, mcw, met, mml, mw, numbers, odd, odg, odm, odp, ods, odt, otg, oth, otp, ots, ott, pages, pbm, pcd, pct, pcx, pdb, pgm, png, pot, potm, potx, ppm, pps, ppt, pptm, pptx, psd, psw, pub, pwp, pxl, ras, rtf, sda, sdc, sdd, sdp, sdw, sgl, slk, smf, stc, std, sti, stw, svg, svm, swf, sxc, sxd, sxg, sxi, sxm, sxw, tga, tif, tiff, uof, uop, uos, uot, vdx, vor, vsd, vsdm, vsdx, wb2, wk1, wks, wmf, wpd, wpg, wps, xbm, xhtml, xls, xlsb, xlsm, xlsx, xlt, xltm, xltx, xlw, xml, xpm, zabw
 
 Converts office, legacy word-processor, spreadsheet, presentation, web, and image formats to PDF using a Gotenberg service (LibreOffice route). Natively parsed formats (pdf, txt, docx, md) are never converted.
 
@@ -123,7 +123,7 @@ Converts office, legacy word-processor, spreadsheet, presentation, web, and imag
 
 ### `docx` — DOCX Thumbnail Generator
 
-`gremlins.thumbnailers.docx_thumbnailer.DocxThumbnailGenerator` · handles: docx
+`doc_chipper.thumbnailers.docx_thumbnailer.DocxThumbnailGenerator` · handles: docx
 
 Generates thumbnail images from DOCX documents.
 
@@ -131,7 +131,7 @@ _No settings._
 
 ### `pdf` — PDF Thumbnail Generator
 
-`gremlins.thumbnailers.pdf_thumbnailer.PdfThumbnailGenerator` · handles: pdf
+`doc_chipper.thumbnailers.pdf_thumbnailer.PdfThumbnailGenerator` · handles: pdf
 
 Generates a thumbnail image from PDF content.
 
@@ -142,7 +142,7 @@ Generates a thumbnail image from PDF content.
 
 ### `text` — Text Thumbnail Generator
 
-`gremlins.thumbnailers.text_thumbnailer.TextThumbnailGenerator` · handles: txt, md
+`doc_chipper.thumbnailers.text_thumbnailer.TextThumbnailGenerator` · handles: txt, md
 
 Generates a thumbnail image from text content.
 
@@ -152,7 +152,7 @@ _No settings._
 
 ### `docx_hidden_content` — DOCX Hidden Content Detector
 
-`gremlins.enrichers.docx_hidden_content_enricher.DocxHiddenContentEnricher` · handles: docx
+`doc_chipper.enrichers.docx_hidden_content_enricher.DocxHiddenContentEnricher` · handles: docx
 
 Flags tracked changes, comments and hidden text in DOCX files that the parsed text does not show.
 
@@ -160,7 +160,7 @@ _No settings._
 
 ### `hyphen_join` — Line-break Hyphenation Flagger
 
-`gremlins.enrichers.hyphenation_enricher.HyphenationEnricher` · handles: pdf, txt, md, docx
+`doc_chipper.enrichers.hyphenation_enricher.HyphenationEnricher` · handles: pdf, txt, md, docx
 
 Annotates words split by a hyphen at a line break, carrying the joined word, without changing the text.
 
@@ -168,17 +168,17 @@ _No settings._
 
 ### `language` — Language Flagger
 
-`gremlins.enrichers.language_enricher.LanguageEnricher` · handles: pdf, txt, md, docx
+`doc_chipper.enrichers.language_enricher.LanguageEnricher` · handles: pdf, txt, md, docx
 
 Labels the document's dominant language and annotates passages in other languages, without changing the text.
 
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
-| `min_words` | `GREMLINS_LANGUAGE_MIN_WORDS` | optional | `12` | Blocks with fewer words are not classified |
+| `min_words` | `DOC_CHIPPER_LANGUAGE_MIN_WORDS` | optional | `12` | Blocks with fewer words are not classified |
 
 ### `pdf_outline` — PDF Outline Enricher
 
-`gremlins.enrichers.pdf_outline_enricher.PdfOutlineEnricher` · handles: pdf
+`doc_chipper.enrichers.pdf_outline_enricher.PdfOutlineEnricher` · handles: pdf
 
 Reads a PDF's embedded /Outlines bookmarks and appends hierarchical OC_SECTION token annotations, forming a navigable in-document table of contents.
 
@@ -190,88 +190,88 @@ Reads a PDF's embedded /Outlines bookmarks and appends hierarchical OC_SECTION t
 
 ### `pdf_redaction` — Leaky Redaction Detector
 
-`gremlins.enrichers.pdf_redaction_enricher.PdfRedactionEnricher` · handles: pdf
+`doc_chipper.enrichers.pdf_redaction_enricher.PdfRedactionEnricher` · handles: pdf
 
 Flags redaction boxes and unapplied /Redact annotations that still have extractable text underneath.
 
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
-| `darkness_threshold` | `GREMLINS_REDACTION_DARKNESS_THRESHOLD` | optional | `0.25` | Fill colours at or below this lightness (0 = black, 1 = white) count as redaction boxes |
+| `darkness_threshold` | `DOC_CHIPPER_REDACTION_DARKNESS_THRESHOLD` | optional | `0.25` | Fill colours at or below this lightness (0 = black, 1 = white) count as redaction boxes |
 
 ### `repeated_header_footer` — Repeated Header/Footer Flagger
 
-`gremlins.enrichers.repeated_header_footer_enricher.RepeatedHeaderFooterEnricher` · handles: pdf
+`doc_chipper.enrichers.repeated_header_footer_enricher.RepeatedHeaderFooterEnricher` · handles: pdf
 
 Annotates running headers and footers (lines repeated in the page margins) without removing them from the text.
 
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
-| `margin_fraction` | `GREMLINS_HEADER_FOOTER_MARGIN_FRACTION` | optional | `0.1` | Height of the top/bottom margin bands, as a fraction of the page |
-| `min_page_fraction` | `GREMLINS_HEADER_FOOTER_MIN_PAGE_FRACTION` | optional | `0.5` | Fraction of pages a margin line must appear on to be flagged |
-| `min_pages` | `GREMLINS_HEADER_FOOTER_MIN_PAGES` | optional | `3` | Documents with fewer pages are left unflagged |
+| `margin_fraction` | `DOC_CHIPPER_HEADER_FOOTER_MARGIN_FRACTION` | optional | `0.1` | Height of the top/bottom margin bands, as a fraction of the page |
+| `min_page_fraction` | `DOC_CHIPPER_HEADER_FOOTER_MIN_PAGE_FRACTION` | optional | `0.5` | Fraction of pages a margin line must appear on to be flagged |
+| `min_pages` | `DOC_CHIPPER_HEADER_FOOTER_MIN_PAGES` | optional | `3` | Documents with fewer pages are left unflagged |
 
 ## Expanders
 
 ### `email` — Email Expander
 
-`gremlins.expanders.email_expander.EmailExpander` · handles: eml
+`doc_chipper.expanders.email_expander.EmailExpander` · handles: eml
 
 Opens an RFC 822 email: headers as the record, the message text as the document body, attachments (including forwarded messages) as children.
 
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
-| `max_children` | `GREMLINS_EMAIL_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
-| `max_total_bytes` | `GREMLINS_EMAIL_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+| `max_children` | `DOC_CHIPPER_EMAIL_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `DOC_CHIPPER_EMAIL_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
 
 ### `mbox` — MBOX Expander
 
-`gremlins.expanders.mbox_expander.MboxExpander` · handles: mbox
+`doc_chipper.expanders.mbox_expander.MboxExpander` · handles: mbox
 
 Returns each MBOX message as an RFC 822 child.
 
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
-| `max_children` | `GREMLINS_MBOX_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
-| `max_total_bytes` | `GREMLINS_MBOX_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+| `max_children` | `DOC_CHIPPER_MBOX_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `DOC_CHIPPER_MBOX_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
 
 ### `msg` — MSG Expander
 
-`gremlins.expanders.msg_expander.MsgExpander` · handles: msg
+`doc_chipper.expanders.msg_expander.MsgExpander` · handles: msg
 
 Opens Outlook MSG emails and returns attachments as children. Requires [msg].
 
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
-| `max_children` | `GREMLINS_MSG_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
-| `max_total_bytes` | `GREMLINS_MSG_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+| `max_children` | `DOC_CHIPPER_MSG_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `DOC_CHIPPER_MSG_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
 
 ### `pst` — PST Expander
 
-`gremlins.expanders.pst_expander.PstExpander` · handles: pst
+`doc_chipper.expanders.pst_expander.PstExpander` · handles: pst
 
 Returns PST messages as RFC 822 children with folder paths. Requires [pst].
 
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
-| `max_children` | `GREMLINS_PST_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
-| `max_total_bytes` | `GREMLINS_PST_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+| `max_children` | `DOC_CHIPPER_PST_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `DOC_CHIPPER_PST_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
 
 ### `zip` — ZIP Expander
 
-`gremlins.expanders.zip_expander.ZipExpander` · handles: zip
+`doc_chipper.expanders.zip_expander.ZipExpander` · handles: zip
 
 Returns each file in a ZIP archive as a child document.
 
 | Setting | Env var | Type | Default | Description |
 |---|---|---|---|---|
-| `max_children` | `GREMLINS_ZIP_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
-| `max_total_bytes` | `GREMLINS_ZIP_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
+| `max_children` | `DOC_CHIPPER_ZIP_MAX_CHILDREN` | optional | `1000` | Most children returned; further members are skipped and reported |
+| `max_total_bytes` | `DOC_CHIPPER_ZIP_MAX_TOTAL_BYTES` | optional | `268435456` | Most bytes extracted across all children (decompression-bomb guard) |
 
 ## Stampers
 
 ### `docx` — DOCX Stamper
 
-`gremlins.stampers.docx_stamper.DocxStamper` · handles: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+`doc_chipper.stampers.docx_stamper.DocxStamper` · handles: application/vnd.openxmlformats-officedocument.wordprocessingml.document
 
 Embeds a caller's token in a DOCX as a custom XML part and a custom document property. The document body and every existing part keep their content.
 
@@ -279,7 +279,7 @@ _No settings._
 
 ### `image` — Image Stamper
 
-`gremlins.stampers.image_stamper.ImageStamper` · handles: image/png, image/jpeg
+`doc_chipper.stampers.image_stamper.ImageStamper` · handles: image/png, image/jpeg
 
 Embeds a caller's token in a PNG tEXt chunk or a JPEG XMP segment. The image data is copied byte for byte, never decoded or re-encoded.
 
@@ -287,7 +287,7 @@ _No settings._
 
 ### `pdf` — PDF Stamper
 
-`gremlins.stampers.pdf_stamper.PdfStamper` · handles: application/pdf
+`doc_chipper.stampers.pdf_stamper.PdfStamper` · handles: application/pdf
 
 Embeds a caller's token in a PDF's XMP metadata and Info dictionary as an incremental update. Optionally adds invisible text and a visible banner or diagonal mark (as an annotation, leaving the text layer unchanged).
 

@@ -7,12 +7,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from gremlins.client import GremlinsClient, GremlinsJobFailed
-from gremlins.service import webhooks
-from gremlins.service.app import create_app
-from gremlins.service.models import JobError, JobRecord, JobStatus
-from gremlins.service.security import sign_payload
-from gremlins.service.store import MemoryJobStore
+from doc_chipper.client import DocChipperClient, DocChipperJobFailed
+from doc_chipper.service import webhooks
+from doc_chipper.service.app import create_app
+from doc_chipper.service.models import JobError, JobRecord, JobStatus
+from doc_chipper.service.security import sign_payload
+from doc_chipper.service.store import MemoryJobStore
 from tests.service.conftest import PARAGRAPH_TEXT_SETTINGS, make_settings
 
 
@@ -59,8 +59,8 @@ def test_webhook_signed_and_carries_no_secrets(monkeypatch):
         "finished_at": body["finished_at"],
         "error": {"message": "boom", "transient": False, "type": "Error", "code": None},
     }
-    timestamp = call["headers"]["X-Gremlins-Timestamp"]
-    assert call["headers"]["X-Gremlins-Signature"] == sign_payload(
+    timestamp = call["headers"]["X-Doc-Chipper-Timestamp"]
+    assert call["headers"]["X-Doc-Chipper-Signature"] == sign_payload(
         "s3cret", timestamp, call["content"]
     )
 
@@ -69,7 +69,7 @@ def test_webhook_unsigned_without_secret(monkeypatch):
     recorder = _Recorder()
     monkeypatch.setattr(httpx, "post", recorder)
     webhooks.deliver(_finished(), make_settings())
-    assert "X-Gremlins-Signature" not in recorder.calls[0]["headers"]
+    assert "X-Doc-Chipper-Signature" not in recorder.calls[0]["headers"]
 
 
 @pytest.mark.parametrize(
@@ -100,7 +100,7 @@ def live_client():
     store = MemoryJobStore(3600, 30)
     app = create_app(settings=make_settings(worker_concurrency=1), store=store, run_worker=True)
     with TestClient(app) as http:
-        client = GremlinsClient("http://testserver", transport=http._transport)
+        client = DocChipperClient("http://testserver", transport=http._transport)
         yield client
         client.close()
 
@@ -120,7 +120,7 @@ def test_client_submit_wait_events_and_cancel(live_client, tmp_path):
 
 def test_client_raises_on_failed_job(live_client):
     job = live_client.submit(b"\x00\x01", filename="blob.bin")
-    with pytest.raises(GremlinsJobFailed) as excinfo:
+    with pytest.raises(DocChipperJobFailed) as excinfo:
         live_client.wait(job, timeout=10, poll_interval=0.05)
     assert excinfo.value.status["error"]["transient"] is False
 

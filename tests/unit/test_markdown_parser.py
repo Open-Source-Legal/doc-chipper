@@ -1,7 +1,7 @@
 """Tests for the MarkdownParser (no-op parser for .md / .caml files)."""
 
-from gremlins.core.document import DocumentInput
-from gremlins.parsers.oc_markdown_parser import MarkdownParser
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.parsers.oc_markdown_parser import MarkdownParser
 
 
 def _make_document(content: bytes = b"# Hello\nWorld", **kwargs) -> DocumentInput:

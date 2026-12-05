@@ -12,23 +12,23 @@ from unittest.mock import MagicMock, patch
 import pytest
 from requests.exceptions import ConnectionError, HTTPError, Timeout
 
-from gremlins.constants import PDF_MIME_TYPE
-from gremlins.converters.gotenberg_converter import (
+from doc_chipper.constants import PDF_MIME_TYPE
+from doc_chipper.converters.gotenberg_converter import (
     GOTENBERG_SUPPORTED_EXTENSIONS,
     LIBREOFFICE_CONVERT_ROUTE,
     GotenbergFileConverter,
 )
-from gremlins.core.document import DocumentInput
-from gremlins.core.exceptions import FileConversionError
-from gremlins.core.file_converter import (
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.exceptions import FileConversionError
+from doc_chipper.core.file_converter import (
     BaseFileConverter,
     extension_for_filename,
     normalize_extension,
 )
-from gremlins.core.file_types import NATIVE_PIPELINE_EXTENSIONS
+from doc_chipper.core.file_types import NATIVE_PIPELINE_EXTENSIONS
 
 # Patch target: the module-level ``requests`` import inside the converter.
-GOTENBERG_REQUESTS_POST = "gremlins.converters.gotenberg_converter.requests.post"
+GOTENBERG_REQUESTS_POST = "doc_chipper.converters.gotenberg_converter.requests.post"
 
 FAKE_PDF_BYTES = b"%PDF-1.4 fake converted pdf"
 LEGACY_DOC_BYTES = b"fake legacy doc bytes"

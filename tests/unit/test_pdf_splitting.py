@@ -7,7 +7,7 @@ from unittest import TestCase
 
 from pypdf import PdfReader
 
-from gremlins.utils.pdf_splitting import (
+from doc_chipper.utils.pdf_splitting import (
     PageChunk,
     calculate_page_chunks,
     calculate_page_chunks_with_overlap,

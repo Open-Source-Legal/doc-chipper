@@ -1,7 +1,7 @@
-Gremlins
+Doc Chipper
 Copyright (c) 2026 Open Source Legal
 
-Gremlins is licensed under the MIT License (see LICENSE).
+Doc Chipper is licensed under the MIT License (see LICENSE).
 
 Substantial portions of this software (the pipeline base classes, parsers,
 converters, thumbnailers, enrichers, shared types, utilities and their tests)
@@ -10,5 +10,5 @@ Copyright (c) 2026 John Scrudato IV, which is also distributed under the MIT
 License.
 
 Optional extras install third-party packages under their own licences, which
-Gremlins does not bundle: `[msg]` installs extract-msg (GPL) and `[pst]`
+Doc Chipper does not bundle: `[msg]` installs extract-msg (GPL) and `[pst]`
 installs libpff-python (LGPL-3.0-or-later).

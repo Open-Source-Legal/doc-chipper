@@ -1,6 +1,6 @@
 # Writing components
 
-Every component is a subclass of one base in `gremlins.core`:
+Every component is a subclass of one base in `doc_chipper.core`:
 
 | Kind | Base class | Implement | Public entry point |
 |---|---|---|---|
@@ -27,7 +27,7 @@ from `self.settings` (the dataclass instance) or from the merged `**kw`.
 
 Under the service's `safe` per-job policy, clients may override any
 non-secret setting whose name does not contain `url`, `host`, `endpoint`,
-`base_uri` or `address` (`gremlins/policy.py::check_settings`). Name
+`base_uri` or `address` (`doc_chipper/policy.py::check_settings`). Name
 settings that redirect network traffic accordingly.
 
 ## Errors
@@ -40,7 +40,7 @@ pipeline then records a warning and a `partial` diagnostic, and continues.
 
 When you know *why* a document failed, pass a diagnostic code:
 `DocumentParsingError("…", is_transient=False, code="encrypted")`. The codes
-are listed in `gremlins/extraction.py::DiagnosticCode`. For problems that
+are listed in `doc_chipper/extraction.py::DiagnosticCode`. For problems that
 don't stop the parse, call `self.report(code, detail, page=None)`, for example
 `self.report("ocr_low_confidence", "OCR confidence 0.41", page=3)`.
 
@@ -109,10 +109,10 @@ Return chunk-local page indices; the base class offsets them.
 ## Registering
 
 Add an entry point in your package's `pyproject.toml` under
-`gremlins.parsers`, `gremlins.converters`, `gremlins.enrichers`,
-`gremlins.thumbnailers` or `gremlins.expanders`. After installation it appears in
-`gremlins components`, `GET /v1/components`, and is selectable by name in job
-options. Routing defaults (`GREMLINS_DEFAULT_PARSERS`) can point file types
+`doc_chipper.parsers`, `doc_chipper.converters`, `doc_chipper.enrichers`,
+`doc_chipper.thumbnailers` or `doc_chipper.expanders`. After installation it appears in
+`doc-chipper components`, `GET /v1/components`, and is selectable by name in job
+options. Routing defaults (`DOC_CHIPPER_DEFAULT_PARSERS`) can point file types
 at it.
 
 ## Testing

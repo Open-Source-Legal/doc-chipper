@@ -2,26 +2,26 @@
 
 import pytest
 
-import gremlins
-from gremlins.core.exceptions import (
+import doc_chipper
+from doc_chipper.core.exceptions import (
     ComponentNotFoundError,
     DocumentParsingError,
     FileConversionError,
 )
-from gremlins.extraction import (
+from doc_chipper.extraction import (
     DIAGNOSTIC_CODES,
     Diagnostic,
     Extraction,
     PipelineResult,
     classify_error,
 )
-from gremlins.options import PipelineOptions
+from doc_chipper.options import PipelineOptions
 from tests.helpers import text_document
 
 
 def test_pipeline_result_is_an_alias():
     assert PipelineResult is Extraction
-    from gremlins import pipeline
+    from doc_chipper import pipeline
 
     assert pipeline.PipelineResult is Extraction
 
@@ -43,7 +43,7 @@ def test_classify_error(exc, expected):
     assert classify_error(exc) == expected
 
 
-def test_gremlins_error_defaults_keep_old_signature():
+def test_doc_chipper_error_defaults_keep_old_signature():
     err = DocumentParsingError("x", False)
     assert err.is_transient is False and err.code is None and err.diagnostics == []
 
@@ -55,7 +55,7 @@ def test_diagnostic_round_trip():
 
 
 def test_top_level_extract_runs_the_pipeline():
-    result = gremlins.extract(
+    result = doc_chipper.extract(
         text_document("One.\n\nTwo."),
         PipelineOptions(settings={"text": {"chunkers": [{"name": "paragraph"}]}}),
     )

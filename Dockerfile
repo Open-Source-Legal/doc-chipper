@@ -25,7 +25,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends poppler-utils libglib2.0-0 curl \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --create-home --uid 10001 gremlins
+RUN useradd --create-home --uid 10001 doc-chipper
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY src ./src
@@ -33,7 +33,7 @@ COPY src ./src
 # --- extractor ------------------------------------------------------------------
 # No hosted parsers (llamaparse) and no service stack, so a no-egress unit cannot
 # select one even by misconfiguration. Run with a tmpfs temp dir, e.g.
-#   docker run -i --rm --read-only --tmpfs /tmp gremlins-extractor --stdio --require-tmpfs
+#   docker run -i --rm --read-only --tmpfs /tmp doc-chipper-extractor --stdio --require-tmpfs
 FROM base AS extractor
 ARG INSTALL_SPACY_LG
 ARG SPACY_SM
@@ -41,10 +41,10 @@ ARG SPACY_LG
 RUN pip install ".[pdf,thumbnails,text]" \
     && pip install "$SPACY_SM" \
     && if [ "$INSTALL_SPACY_LG" = "true" ]; then pip install "$SPACY_LG"; fi \
-    && install -d -o gremlins -g gremlins -m 0700 /run/gremlins
-ENV GREMLINS_TMPDIR=/tmp
-USER gremlins
-ENTRYPOINT ["gremlins", "extractor"]
+    && install -d -o doc-chipper -g doc-chipper -m 0700 /run/doc-chipper
+ENV DOC_CHIPPER_TMPDIR=/tmp
+USER doc-chipper
+ENTRYPOINT ["doc-chipper", "extractor"]
 CMD ["--stdio", "--require-tmpfs"]
 
 # --- service (last, so a plain `docker build .` builds it) ------------------------
@@ -55,11 +55,11 @@ ARG SPACY_LG
 RUN pip install ".[all]" \
     && pip install "$SPACY_SM" \
     && if [ "$INSTALL_SPACY_LG" = "true" ]; then pip install "$SPACY_LG"; fi
-USER gremlins
+USER doc-chipper
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
     CMD curl -fsS http://localhost:8000/healthz || exit 1
 
-ENTRYPOINT ["gremlins"]
+ENTRYPOINT ["doc-chipper"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,4 +1,4 @@
-# Gremlins
+# Doc Chipper
 
 Stateless, containerized document parsing — and the Python framework behind it.
 
@@ -8,7 +8,7 @@ Server-Sent Events stream (or a signed webhook). The result is an
 `OpenContractDocExport`: extracted text, a PAWLs token layer with bounding
 boxes, structural annotations and relationships.
 
-Gremlins is the document-processing pipeline of
+Doc Chipper is the document-processing pipeline of
 [OpenContracts](https://github.com/Open-Source-Legal/OpenContracts) extracted
 into a standalone project. Parsers, base classes, types and tests were carried
 over. The Django/Celery/database coupling was replaced with a bytes-in /
@@ -65,13 +65,13 @@ curl -N -H "X-Access-Key: Qm8…" localhost:8000/v1/jobs/9f1c…/events
 Parse a file locally, without the service:
 
 ```bash
-pip install "os-legal-gremlins[pdf,text]"
-gremlins parse contract.txt --settings '{"text": {"chunkers": [{"name": "paragraph"}]}}' --pretty
+pip install "doc-chipper[pdf,text]"
+doc-chipper parse contract.txt --settings '{"text": {"chunkers": [{"name": "paragraph"}]}}' --pretty
 ```
 
 (The text parser's default sentence chunker needs a spaCy model:
 `python -m spacy download en_core_web_lg`. The distribution is named
-`os-legal-gremlins`; the import name is `gremlins`.)
+`doc-chipper`; the import name is `doc_chipper`.)
 
 ## HTTP API
 
@@ -117,13 +117,13 @@ Every field is optional. The last three choose the output shape. The
 defaults give the classic export.
 
 - `images: "separate"` moves extracted images out of the PAWLs tokens. Each
-  token then carries `image_path: "gremlins-image:<content_hash>"`; fetch the
+  token then carries `image_path: "doc-chipper-image:<content_hash>"`; fetch the
   bytes from `/images/{hash}`.
 - `compact_pawls` emits compact v2 PAWLs.
 - `token_offsets` adds `char_start`/`char_end` into `content` to each text
   token. Without `parser`, the document routes by file type
 (`pdf→docling`, `docx→docxodus`, `txt→text`, `md→markdown`; override with
-`GREMLINS_DEFAULT_PARSERS`).
+`DOC_CHIPPER_DEFAULT_PARSERS`).
 
 **Access keys.** Each job gets a random 256-bit key. The service stores only
 its SHA-256 hash and compares in constant time. Send it as `X-Access-Key`, or
@@ -134,21 +134,21 @@ key, a missing key and an unknown job all return the same `404`. Persist the
 **Webhooks.** When a job finishes, `callback_url` receives
 `{"event":"job.finished","job_id","status","document_id","finished_at","error"}`.
 The payload never includes the result or the access key. With
-`GREMLINS_WEBHOOK_SECRET` set, requests carry `X-Gremlins-Timestamp` and
-`X-Gremlins-Signature: sha256=HMAC_SHA256(secret, "<timestamp>.<body>")`.
+`DOC_CHIPPER_WEBHOOK_SECRET` set, requests carry `X-Doc-Chipper-Timestamp` and
+`X-Doc-Chipper-Signature: sha256=HMAC_SHA256(secret, "<timestamp>.<body>")`.
 Callback URLs must be public `http(s)`; hosts resolving to private, loopback
 or link-local addresses are refused, both at submit and at delivery.
 
 **Retries.** Transient failures (timeouts, 5xx from a parser service,
 connection errors) are retried with exponential backoff up to
-`GREMLINS_MAX_ATTEMPTS`. Permanent failures (corrupt file, unsupported format,
+`DOC_CHIPPER_MAX_ATTEMPTS`. Permanent failures (corrupt file, unsupported format,
 4xx) fail immediately. `error.transient` in the status says which kind it was.
 `error.code` says why, when known: `encrypted` (password-protected PDF),
 `corrupt`, or `unsupported`.
 
 **Diagnostics and provenance.** `diagnostics` lists coded observations, such
 as `{"code": "partial", "detail": "Enricher 'pdf_outline' failed; …"}`. It is
-kept for failed jobs too. `provenance` records the Gremlins version, each
+kept for failed jobs too. `provenance` records the Doc Chipper version, each
 component used and a `settings_hash`. The hash covers the resolved settings,
 excluding secrets and endpoint fields, so it serves as a stage version.
 `service_images` records the parser services' image digests when the
@@ -158,9 +158,9 @@ deployment sets `*_SERVICE_IMAGE_DIGEST` (for example
 ### Python client
 
 ```python
-from gremlins.client import GremlinsClient
+from doc_chipper.client import DocChipperClient
 
-with GremlinsClient("http://localhost:8000", api_key="…") as client:
+with DocChipperClient("http://localhost:8000", api_key="…") as client:
     job = client.submit("contract.pdf", enrichers=["pdf_outline"], thumbnail=True)
     export = client.wait(job)              # poll
     for event in client.events(job):       # or subscribe
@@ -172,8 +172,8 @@ with GremlinsClient("http://localhost:8000", api_key="…") as client:
 The components work without the service.
 
 ```python
-from gremlins import DocumentInput, get_parser
-from gremlins.pipeline import PipelineOptions, run_pipeline
+from doc_chipper import DocumentInput, get_parser
+from doc_chipper.pipeline import PipelineOptions, run_pipeline
 
 doc = DocumentInput.from_path("contract.pdf", title="MSA")
 
@@ -193,9 +193,9 @@ result = run_pipeline(
 result.images  # {content_hash: ImageOutput(data, format)}
 ```
 
-`run_pipeline` (also exposed as `gremlins.extract`) returns a
-`gremlins.extraction.Extraction`; `PipelineResult` is a deprecated alias.
-Failures raise `GremlinsError` subclasses. `gremlins.classify_error(exc)`
+`run_pipeline` (also exposed as `doc_chipper.extract`) returns a
+`doc_chipper.extraction.Extraction`; `PipelineResult` is a deprecated alias.
+Failures raise `DocChipperError` subclasses. `doc_chipper.classify_error(exc)`
 returns `(transient, code)`, the same decision the job worker uses for
 retries.
 
@@ -203,12 +203,12 @@ Settings resolve per field: explicit `component_settings` → the field's
 environment variable → the dataclass default. Call-time kwargs to
 `parse_document(doc, **kwargs)` override resolved settings. Extracted PDF
 images are inlined as base64 in their PAWLs tokens. To store them elsewhere,
-register an `ImageStore` (`gremlins.utils.image_store.set_image_store`).
+register an `ImageStore` (`doc_chipper.utils.image_store.set_image_store`).
 
 ## Stateless extractor
 
 For embedders that must not let plaintext persist outside their own keys,
-`gremlins extractor` runs the same pipeline as a warm worker process, with no
+`doc-chipper extractor` runs the same pipeline as a warm worker process, with no
 Redis, access keys or webhooks. You drive it over stdio or a Unix socket with
 length-prefixed frames: a JSON header followed by raw binary parts.
 
@@ -219,12 +219,12 @@ length-prefixed frames: a JSON header followed by raw binary parts.
   the process.
 
 ```bash
-gremlins extractor --stdio --max-documents 100 --require-tmpfs
-docker build --target extractor -t gremlins-extractor .   # core only: no FastAPI/Redis/LlamaParse
+doc-chipper extractor --stdio --max-documents 100 --require-tmpfs
+docker build --target extractor -t doc-chipper-extractor .   # core only: no FastAPI/Redis/LlamaParse
 ```
 
 ```python
-from gremlins.extractor import ExtractorClient
+from doc_chipper.extractor import ExtractorClient
 
 with ExtractorClient.spawn() as client:
     result = client.extract(pdf_bytes, "application/pdf", filename="a.pdf")
@@ -238,29 +238,29 @@ The wire protocol and its guarantees are in [docs/extractor.md](docs/extractor.m
 |---|---|---|---|
 | parser | `docling` | PDF | Docling REST microservice. Chunks large PDFs and parses them in parallel. |
 | parser | `warp_ingest` | PDF | Warp-Ingest service (deterministic, rule-based) |
-| parser | `llamaparse` | PDF, DOCX | `gremlins[llamaparse]` + `LLAMAPARSE_API_KEY` |
+| parser | `llamaparse` | PDF, DOCX | `doc-chipper[llamaparse]` + `LLAMAPARSE_API_KEY` |
 | parser | `docxodus` | DOCX | Docxodus microservice |
-| parser | `text` | TXT | `gremlins[text]` (spaCy). Sentence, paragraph or sliding-window chunkers. |
+| parser | `text` | TXT | `doc-chipper[text]` (spaCy). Sentence, paragraph or sliding-window chunkers. |
 | parser | `markdown` | Markdown | — (stores the text as-is) |
 | converter | `gotenberg` | doc, rtf, odt, ppt(x), xls(x), html, … → PDF | Gotenberg |
 | enricher | `pdf_outline` | PDF | Turns PDF bookmarks into `OC_SECTION` annotations |
 | enricher | `repeated_header_footer` | PDF | Flags running headers/footers (`REPEATED_HEADER`/`REPEATED_FOOTER`) |
 | enricher | `hyphen_join` | PDF, TXT, Markdown, DOCX | Flags words split across line breaks (`HYPHENATED_WORD`, joined word in `long_description`) |
 | enricher | `language` | PDF, TXT, Markdown, DOCX | Dominant language as a `LANGUAGE_<CODE>` doc label; other-language passages annotated |
-| enricher | `pdf_redaction` | PDF | Flags leaky redactions (dark boxes or unapplied `/Redact` over extractable text): `leaky_redaction` diagnostic + `LEAKY_REDACTION` tokens. `gremlins[pdf]` |
+| enricher | `pdf_redaction` | PDF | Flags leaky redactions (dark boxes or unapplied `/Redact` over extractable text): `leaky_redaction` diagnostic + `LEAKY_REDACTION` tokens. `doc-chipper[pdf]` |
 | enricher | `docx_hidden_content` | DOCX | Flags tracked changes, comments and hidden text: `hidden_content` diagnostic + `HAS_*` doc labels |
 | expander | `zip` | ZIP | Each member becomes a child document (size and count limits) |
 | expander | `email` | `.eml` (RFC 822) | Headers as the record, the text as the body, attachments and forwarded messages as children |
 | expander | `mbox` | MBOX | One intact RFC 822 message per child; stdlib only |
-| expander | `msg` | Outlook MSG | `os-legal-gremlins[msg]`; email metadata, text body and attachment children |
-| expander | `pst` | Outlook PST | `os-legal-gremlins[pst]` (native libpff); RFC 822 message children with folder paths |
-| thumbnailer | `pdf`, `docx`, `text` | first page / embedded thumbnail / rendered text | `gremlins[thumbnails]` |
+| expander | `msg` | Outlook MSG | `doc-chipper[msg]`; email metadata, text body and attachment children |
+| expander | `pst` | Outlook PST | `doc-chipper[pst]` (native libpff); RFC 822 message children with folder paths |
+| thumbnailer | `pdf`, `docx`, `text` | first page / embedded thumbnail / rendered text | `doc-chipper[thumbnails]` |
 | stamper | `pdf` | PDF | XMP + Info entry as an incremental update; optional invisible text and visible `banner`/`diagonal` mark (an annotation) |
 | stamper | `docx` | DOCX | Custom XML part + custom document property |
 | stamper | `image` | PNG, JPEG | PNG `tEXt` chunk / JPEG XMP segment; pixel data untouched |
 
 Each component's settings, and the environment variables that feed them, are
-listed by `GET /v1/components` and `gremlins components`.
+listed by `GET /v1/components` and `doc-chipper components`.
 [docs/components.md](docs/components.md) has the full table.
 
 The flagging enrichers never rewrite `content` or tokens. They add
@@ -282,10 +282,10 @@ members. Mailbox byte limits include serialized message headers and attachments.
 MSG and PST readers load only when used; installing `[pst]` may require a C compiler.
 
 **Stampers.** A stamper embeds a caller-created, caller-signed token in a file
-so a leaked copy can be traced to its export, and reads it back. Gremlins never
+so a leaked copy can be traced to its export, and reads it back. Doc Chipper never
 signs or interprets the token. Stamps never change text, token positions or
 structure, and the same input gives the same output. Library callers use
-`gremlins.stamping.stamp_document(document, token, **options)` and
+`doc_chipper.stamping.stamp_document(document, token, **options)` and
 `read_stamp(document)`; the extractor has matching `stamp` and `read_stamp`
 ops. The job service does not stamp.
 
@@ -309,9 +309,9 @@ service picks up any installed package that registers there.
 ```python
 # my_pkg/parsers.py
 from dataclasses import dataclass, field
-from gremlins.core.parser import BaseParser
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.settings_schema import PipelineSetting, SettingType
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.core.settings_schema import PipelineSetting, SettingType
 
 class MyParser(BaseParser):
     title = "My Parser"
@@ -329,39 +329,39 @@ class MyParser(BaseParser):
 
 ```toml
 # my_pkg/pyproject.toml
-[project.entry-points."gremlins.parsers"]
+[project.entry-points."doc_chipper.parsers"]
 my_parser = "my_pkg.parsers:MyParser"
 ```
 
-The groups are `gremlins.parsers`, `gremlins.converters`, `gremlins.enrichers`
-and `gremlins.thumbnailers`. Base classes live in `gremlins.core`; subclass
+The groups are `doc_chipper.parsers`, `doc_chipper.converters`, `doc_chipper.enrichers`
+and `doc_chipper.thumbnailers`. Base classes live in `doc_chipper.core`; subclass
 `BaseChunkedParser` for page-range chunking with overlap-aware reassembly.
 See [docs/writing-components.md](docs/writing-components.md).
 
 ## Configuration
 
-Service settings are `GREMLINS_*` environment variables
-(`gremlins/service/config.py`):
+Service settings are `DOC_CHIPPER_*` environment variables
+(`doc_chipper/service/config.py`):
 
 | Variable | Default | |
 |---|---|---|
-| `GREMLINS_REDIS_URL` | `memory://` | Job store. `memory://` is single-process dev only; use Redis whenever API and workers are separate processes. |
-| `GREMLINS_API_KEYS` | *(empty)* | Comma-separated submission keys (`Authorization: Bearer …` or `X-API-Key`). Empty = open submission. |
-| `GREMLINS_MAX_UPLOAD_BYTES` | 100 MiB | Upload cap (`413` above it). |
-| `GREMLINS_JOB_TTL_SECONDS` | 86400 | Everything about a job — record, input, result, events — expires after this. |
-| `GREMLINS_MAX_ATTEMPTS` / `GREMLINS_RETRY_BACKOFF_SECONDS` | 3 / 5 | Retry policy for transient failures. |
-| `GREMLINS_WORKER_CONCURRENCY` | 2 | Jobs processed concurrently per worker process. |
-| `GREMLINS_LEASE_SECONDS` | 60 | Worker lease. A dead worker's job is requeued after its lease lapses. |
-| `GREMLINS_JOB_SETTINGS_POLICY` | `safe` | Per-job `settings`: `safe` (no secrets, no URL/host/endpoint fields), `all`, or `none`. |
-| `GREMLINS_ALLOWED_PARSERS` / `GREMLINS_ALLOWED_ENRICHERS` | *(all)* | Restrict what clients may select. |
-| `GREMLINS_DEFAULT_PARSERS` | see above | JSON routing table, e.g. `{"pdf":"warp_ingest"}`. |
-| `GREMLINS_DEFAULT_CONVERTER` | *(none)* | Converter applied to formats no parser handles (e.g. `gotenberg`). |
-| `GREMLINS_WEBHOOK_SECRET` | *(none)* | HMAC key for webhook signatures. |
-| `GREMLINS_WEBHOOKS_ENABLED` / `GREMLINS_WEBHOOK_ALLOW_PRIVATE_HOSTS` | true / false | |
+| `DOC_CHIPPER_REDIS_URL` | `memory://` | Job store. `memory://` is single-process dev only; use Redis whenever API and workers are separate processes. |
+| `DOC_CHIPPER_API_KEYS` | *(empty)* | Comma-separated submission keys (`Authorization: Bearer …` or `X-API-Key`). Empty = open submission. |
+| `DOC_CHIPPER_MAX_UPLOAD_BYTES` | 100 MiB | Upload cap (`413` above it). |
+| `DOC_CHIPPER_JOB_TTL_SECONDS` | 86400 | Everything about a job — record, input, result, events — expires after this. |
+| `DOC_CHIPPER_MAX_ATTEMPTS` / `DOC_CHIPPER_RETRY_BACKOFF_SECONDS` | 3 / 5 | Retry policy for transient failures. |
+| `DOC_CHIPPER_WORKER_CONCURRENCY` | 2 | Jobs processed concurrently per worker process. |
+| `DOC_CHIPPER_LEASE_SECONDS` | 60 | Worker lease. A dead worker's job is requeued after its lease lapses. |
+| `DOC_CHIPPER_JOB_SETTINGS_POLICY` | `safe` | Per-job `settings`: `safe` (no secrets, no URL/host/endpoint fields), `all`, or `none`. |
+| `DOC_CHIPPER_ALLOWED_PARSERS` / `DOC_CHIPPER_ALLOWED_ENRICHERS` | *(all)* | Restrict what clients may select. |
+| `DOC_CHIPPER_DEFAULT_PARSERS` | see above | JSON routing table, e.g. `{"pdf":"warp_ingest"}`. |
+| `DOC_CHIPPER_DEFAULT_CONVERTER` | *(none)* | Converter applied to formats no parser handles (e.g. `gotenberg`). |
+| `DOC_CHIPPER_WEBHOOK_SECRET` | *(none)* | HMAC key for webhook signatures. |
+| `DOC_CHIPPER_WEBHOOKS_ENABLED` / `DOC_CHIPPER_WEBHOOK_ALLOW_PRIVATE_HOSTS` | true / false | |
 
-The extractor has no `GREMLINS_*` settings besides `GREMLINS_TMPDIR`, the
+The extractor has no `DOC_CHIPPER_*` settings besides `DOC_CHIPPER_TMPDIR`, the
 parent of its per-request temp dirs. Everything else is a command-line flag
-(`gremlins extractor --help`).
+(`doc-chipper extractor --help`).
 
 Component settings use each component's own variables (for example
 `DOCLING_PARSER_SERVICE_URL` or `LLAMAPARSE_API_KEY`). They are listed in
@@ -369,12 +369,12 @@ Component settings use each component's own variables (for example
 
 ## Architecture
 
-Gremlins core is the pipeline, the components, `gremlins.extraction`,
-`gremlins.options` and `gremlins.policy`. It has two front ends:
+Doc Chipper core is the pipeline, the components, `doc_chipper.extraction`,
+`doc_chipper.options` and `doc_chipper.policy`. It has two front ends:
 
-- **`gremlins.service`** is the job service below. It owns everything that
+- **`doc_chipper.service`** is the job service below. It owns everything that
   outlives a request.
-- **`gremlins.extractor`** keeps nothing.
+- **`doc_chipper.extractor`** keeps nothing.
 
 Core never imports the service layer; `tests/unit/test_core_boundary.py`
 enforces this.
@@ -402,13 +402,13 @@ client ──POST /v1/jobs──▶ API (stateless) ──▶ Redis: record, inp
   import paths. Per-job settings cannot touch secrets or redirect service
   URLs (SSRF). Callback URLs are resolved and refused if non-public. Uploads
   are size-capped. The HTTP access log is off by default because
-  `?access_key=` would otherwise be written to it (`gremlins serve
+  `?access_key=` would otherwise be written to it (`doc-chipper serve
   --access-log` turns it on). There is no built-in rate limiting; put a
   gateway in front for that.
 
 ## Output format
 
-Results are `gremlins.types.dicts.OpenContractDocExport`, the same
+Results are `doc_chipper.types.dicts.OpenContractDocExport`, the same
 `TypedDict` OpenContracts imports:
 
 ```jsonc
@@ -453,4 +453,4 @@ uploads the package to PyPI (`.github/workflows/publish.yml`).
 see [NOTICE](NOTICE).
 
 The optional `[msg]` and `[pst]` extras install third-party packages under GPL
-and LGPL terms. Gremlins does not bundle them.
+and LGPL terms. Doc Chipper does not bundle them.

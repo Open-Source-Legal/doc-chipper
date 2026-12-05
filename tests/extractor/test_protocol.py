@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-from gremlins.extractor.protocol import (
+from doc_chipper.extractor.protocol import (
     MAX_HEADER_BYTES,
     Part,
     ProtocolError,

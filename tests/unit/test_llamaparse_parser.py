@@ -25,10 +25,10 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.parsers.llamaparse_parser import LlamaParseParser
-from gremlins.types.dicts import BoundingBoxPythonType, TokenIdPythonType
-from gremlins.utils.pdf_token_extraction import find_image_tokens_in_bounds
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.parsers.llamaparse_parser import LlamaParseParser
+from doc_chipper.types.dicts import BoundingBoxPythonType, TokenIdPythonType
+from doc_chipper.utils.pdf_token_extraction import find_image_tokens_in_bounds
 from tests.helpers import pdf_document
 
 # llama-parse is an optional dependency; register a mock module (unless the
@@ -242,8 +242,8 @@ class TestLlamaParseParser(TestCase):
             }
         ]
 
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_success_with_layout(
         self, mock_llama_parse_class, mock_extract_tokens, mock_find_tokens
@@ -776,8 +776,8 @@ class TestLlamaParseParserLayoutOnlyProcessing(TestCase):
             }
         ]
 
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_layout_only_processing(
         self, mock_llama_parse_class, mock_extract_tokens, mock_find_tokens
@@ -823,8 +823,8 @@ class TestLlamaParseParserLayoutOnlyProcessing(TestCase):
         self.assertIn("Paragraph", labels)
         self.assertIn("Figure", labels)
 
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_layout_figure_without_text(
         self, mock_llama_parse_class, mock_extract_tokens, mock_find_tokens
@@ -889,8 +889,8 @@ class TestLlamaParseParserLayoutOnlyProcessing(TestCase):
         for anno in result["labelled_text"]:
             self.assertIn(anno["rawText"], ["[image]", "[figure]"])
 
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_layout_skips_empty_text_non_figures(
         self, mock_llama_parse_class, mock_extract_tokens, mock_find_tokens
@@ -1164,10 +1164,10 @@ class TestLlamaParseParserImageExtraction(TestCase):
         # Should not have content_modalities when neither flag is set
         self.assertNotIn("content_modalities", annotation)
 
-    @patch("gremlins.parsers.llamaparse_parser.crop_image_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.extract_images_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.crop_image_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_images_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_with_image_extraction(
         self,
@@ -1248,10 +1248,10 @@ class TestLlamaParseParserImageExtraction(TestCase):
         )
         self.assertIsNotNone(figure_anno)
 
-    @patch("gremlins.parsers.llamaparse_parser.crop_image_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.extract_images_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.crop_image_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_images_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_crops_figure_when_no_embedded_image(
         self,
@@ -1327,9 +1327,9 @@ class TestLlamaParseParserImageExtraction(TestCase):
         self.assertIn("content_modalities", figure_annos[0])
         self.assertIn("IMAGE", figure_annos[0]["content_modalities"])
 
-    @patch("gremlins.parsers.llamaparse_parser.extract_images_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_images_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_image_extraction_failure_graceful(
         self,
@@ -1395,10 +1395,10 @@ class TestLlamaParseParserPageLevelImages(TestCase):
 
         self.parser = patch_parser_settings(LlamaParseParser(environ={}))
 
-    @patch("gremlins.parsers.llamaparse_parser.crop_image_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.extract_images_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.crop_image_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_images_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_with_page_level_images(
         self,
@@ -1500,10 +1500,10 @@ class TestLlamaParseParserPageLevelImages(TestCase):
         self.assertIn("STATE OF NEW YORK", image_annos[0]["rawText"])
         self.assertIn("Division of Corporations", image_annos[0]["rawText"])
 
-    @patch("gremlins.parsers.llamaparse_parser.crop_image_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.extract_images_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.crop_image_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_images_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_page_level_images_uses_existing_embedded(
         self,
@@ -1575,10 +1575,10 @@ class TestLlamaParseParserPageLevelImages(TestCase):
         image_annos = [a for a in result["labelled_text"] if a["annotationLabel"] == "Image"]
         self.assertEqual(len(image_annos), 1)
 
-    @patch("gremlins.parsers.llamaparse_parser.crop_image_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.extract_images_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.crop_image_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_images_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_page_level_images_skips_small(
         self,
@@ -1637,10 +1637,10 @@ class TestLlamaParseParserPageLevelImages(TestCase):
         # crop_image should not be called for small images
         mock_crop_image.assert_not_called()
 
-    @patch("gremlins.parsers.llamaparse_parser.crop_image_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.extract_images_from_pdf")
-    @patch("gremlins.parsers.llamaparse_parser.find_tokens_in_bbox")
-    @patch("gremlins.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.crop_image_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_images_from_pdf")
+    @patch("doc_chipper.parsers.llamaparse_parser.find_tokens_in_bbox")
+    @patch("doc_chipper.parsers.llamaparse_parser.extract_pawls_tokens_from_pdf")
     @patch("llama_parse.LlamaParse")
     def test_parse_document_page_level_images_fallback_text(
         self,

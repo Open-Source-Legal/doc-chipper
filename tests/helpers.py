@@ -6,7 +6,7 @@ import pathlib
 import pytest
 from pypdf import PdfWriter
 
-from gremlins.core.document import DocumentInput
+from doc_chipper.core.document import DocumentInput
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 SAMPLE_TXT_FILE_ONE_PATH = FIXTURES / "sample_contract.txt"

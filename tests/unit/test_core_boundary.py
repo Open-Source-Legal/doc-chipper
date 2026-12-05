@@ -1,7 +1,7 @@
 """Core must not depend on the job service or service-only packages.
 
-Gremlins ships one distribution with two front ends: ``gremlins.service`` (the
-stateful job service) and ``gremlins.extractor`` (the stateless worker). The
+Doc Chipper ships one distribution with two front ends: ``doc_chipper.service`` (the
+stateful job service) and ``doc_chipper.extractor`` (the stateless worker). The
 ``extractor`` Docker image installs no service dependencies, so importing core
 or any registered component must never pull them in. The check runs in a
 fresh interpreter whose import system refuses the blocked modules.
@@ -15,8 +15,8 @@ import textwrap
 import pytest
 
 BLOCKED = [
-    "gremlins.service",
-    "gremlins.client",
+    "doc_chipper.service",
+    "doc_chipper.client",
     "fastapi",
     "starlette",
     "uvicorn",
@@ -29,17 +29,17 @@ BLOCKED = [
 ]
 
 CORE_MODULES = [
-    "gremlins",
-    "gremlins.cli",
-    "gremlins.pipeline",
-    "gremlins.extraction",
-    "gremlins.options",
-    "gremlins.policy",
-    "gremlins.registry",
-    "gremlins.extractor",
-    "gremlins.extractor.server",
-    "gremlins.extractor.client",
-    "gremlins.extractor.__main__",
+    "doc_chipper",
+    "doc_chipper.cli",
+    "doc_chipper.pipeline",
+    "doc_chipper.extraction",
+    "doc_chipper.options",
+    "doc_chipper.policy",
+    "doc_chipper.registry",
+    "doc_chipper.extractor",
+    "doc_chipper.extractor.server",
+    "doc_chipper.extractor.client",
+    "doc_chipper.extractor.__main__",
 ]
 
 _PROBE = textwrap.dedent(
@@ -59,8 +59,8 @@ _PROBE = textwrap.dedent(
     for module in {modules!r}:
         importlib.import_module(module)
 
-    from gremlins.core.exceptions import ComponentNotFoundError
-    from gremlins.registry import ComponentKind, list_components
+    from doc_chipper.core.exceptions import ComponentNotFoundError
+    from doc_chipper.registry import ComponentKind, list_components
 
     loaded, skipped = [], []
     for kind in ComponentKind:
@@ -95,7 +95,7 @@ def test_core_and_components_import_without_service_dependencies():
     assert {"expanders:msg", "expanders:pst"} <= set(report["loaded"])
 
 
-@pytest.mark.parametrize("module", ["gremlins.service.app", "fastapi"])
+@pytest.mark.parametrize("module", ["doc_chipper.service.app", "fastapi"])
 def test_probe_detects_a_blocked_import(module):
     """Guard the guard: importing a blocked module must fail the probe."""
     result = _probe([module])

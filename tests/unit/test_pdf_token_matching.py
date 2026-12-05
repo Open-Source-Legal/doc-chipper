@@ -1,6 +1,6 @@
 from unittest import TestCase
 
-from gremlins.utils.pdf_token_matching import (
+from doc_chipper.utils.pdf_token_matching import (
     select_tokens_in_region,
     union_bounds,
 )

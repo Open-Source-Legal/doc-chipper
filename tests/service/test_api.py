@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from gremlins.service.app import create_app
+from doc_chipper.service.app import create_app
 from tests.helpers import SAMPLE_TXT_FILE_ONE_PATH, requires_spacy_model
 from tests.service.conftest import PARAGRAPH_TEXT_SETTINGS, make_settings
 
@@ -146,7 +146,7 @@ def test_upload_limits(store):
     [
         ({"parser": "nope"}, 422),
         ({"enrichers": ["nope"]}, 422),
-        ({"parser": "gremlins.parsers.oc_text_parser.TxtParser"}, 422),
+        ({"parser": "doc_chipper.parsers.oc_text_parser.TxtParser"}, 422),
         ({"settings": {"docling": {"service_url": "http://169.254.169.254"}}}, 422),
         ({"settings": {"llamaparse": {"api_key": "x"}}}, 422),
         ({"thumbnail": "yes please"}, 422),

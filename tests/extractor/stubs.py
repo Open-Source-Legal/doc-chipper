@@ -9,14 +9,14 @@ import sys
 import tempfile
 from typing import ClassVar, cast
 
-from gremlins import registry
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.core.file_converter import BaseFileConverter
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.parser import BaseParser
-from gremlins.core.thumbnailer import BaseThumbnailGenerator
-from gremlins.registry import ComponentInfo, ComponentKind
-from gremlins.types.dicts import OpenContractDocExport
+from doc_chipper import registry
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.core.file_converter import BaseFileConverter
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.core.thumbnailer import BaseThumbnailGenerator
+from doc_chipper.registry import ComponentInfo, ComponentKind
+from doc_chipper.types.dicts import OpenContractDocExport
 from tests.helpers import make_test_pdf
 
 

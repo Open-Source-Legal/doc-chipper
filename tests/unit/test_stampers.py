@@ -14,17 +14,17 @@ import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import RectangleObject
 
-from gremlins.core.document import DocumentInput
-from gremlins.core.stamper import (
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.stamper import (
     MAX_TOKEN_LENGTH,
     STAMP_NAMESPACE,
     DocumentStampError,
     validate_token,
 )
-from gremlins.stampers import _xml, _xmp, docx_stamper
-from gremlins.stampers.docx_stamper import CUSTOM_PROPS_PART, ITEM_PART, DocxStamper
-from gremlins.stampers.image_stamper import ImageStamper
-from gremlins.stamping import get_stamper, read_stamp, stamp_document
+from doc_chipper.stampers import _xml, _xmp, docx_stamper
+from doc_chipper.stampers.docx_stamper import CUSTOM_PROPS_PART, ITEM_PART, DocxStamper
+from doc_chipper.stampers.image_stamper import ImageStamper
+from doc_chipper.stamping import get_stamper, read_stamp, stamp_document
 from tests.unit.test_docxodus_parser import make_minimal_docx
 
 SAMPLE_PDF = Path(__file__).parent.parent / "fixtures" / "sample.pdf"
@@ -113,8 +113,8 @@ def test_pdf_stamp_is_an_incremental_update_that_keeps_the_text_layer():
 
     reader = PdfReader(io.BytesIO(stamped.data))
     xmp = reader.trailer["/Root"]["/Metadata"].get_object().get_data()
-    assert b"<gremlins:stamp>" + TOKEN.encode() + b"</gremlins:stamp>" in xmp
-    assert reader.metadata["/GremlinsStamp"] == TOKEN
+    assert b"<docchipper:stamp>" + TOKEN.encode() + b"</docchipper:stamp>" in xmp
+    assert reader.metadata["/DocChipperStamp"] == TOKEN
 
 
 def test_pdf_xmp_stamp_merges_into_existing_metadata():
@@ -138,7 +138,7 @@ def test_pdf_xmp_stamp_merges_into_existing_metadata():
     twice = stamp_document(DocumentInput(out.getvalue(), "a.pdf"), "second")
     xmp = PdfReader(io.BytesIO(twice.data)).trailer["/Root"]["/Metadata"].get_object().get_data()
     assert b"keep" in xmp
-    assert xmp.count(b"<gremlins:stamp>") == 1
+    assert xmp.count(b"<docchipper:stamp>") == 1
     assert read_stamp(twice) == "second"
 
 
@@ -150,7 +150,7 @@ def test_pdf_visible_marks_are_annotations_not_text(mark):
     reader = PdfReader(io.BytesIO(stamped.data))
     for page in reader.pages:
         annots = [a.get_object() for a in page.get("/Annots", [])]
-        assert any(a["/Subtype"] == "/Stamp" and a.get("/GremlinsStamp") for a in annots)
+        assert any(a["/Subtype"] == "/Stamp" and a.get("/DocChipperStamp") for a in annots)
 
 
 def test_pdf_invisible_text_is_opt_in_and_extractable():
@@ -170,7 +170,7 @@ def test_pdf_restamp_replaces_the_previous_stamp_entirely():
     assert b"first-token" not in second.data
     assert _chars(second.data) == _chars(_pdf().data)
     for page in PdfReader(io.BytesIO(second.data)).pages:
-        assert not any(a.get_object().get("/GremlinsStamp") for a in page.get("/Annots", []))
+        assert not any(a.get_object().get("/DocChipperStamp") for a in page.get("/Annots", []))
 
 
 @pytest.mark.parametrize("invisible", [False, True])
@@ -190,7 +190,7 @@ def test_pdf_recovers_and_removes_page_marks_after_metadata_stripping(invisible)
     assert b"first-token" not in second.data
     assert _chars(second.data) == _chars(_pdf().data)
     for page in PdfReader(io.BytesIO(second.data)).pages:
-        assert not any(a.get_object().get("/GremlinsStamp") for a in page.get("/Annots", []))
+        assert not any(a.get_object().get("/DocChipperStamp") for a in page.get("/Annots", []))
 
 
 @pytest.mark.parametrize("mark", ["banner", "diagonal"])
@@ -245,8 +245,8 @@ def test_stamps_are_deterministic_across_processes(tmp_path):
     docx.write_bytes(make_minimal_docx())
     script = (
         "import hashlib, sys\n"
-        "from gremlins.core.document import DocumentInput\n"
-        "from gremlins.stamping import stamp_document\n"
+        "from doc_chipper.core.document import DocumentInput\n"
+        "from doc_chipper.stamping import stamp_document\n"
         "for path in sys.argv[1:]:\n"
         "    doc = DocumentInput.from_path(path)\n"
         "    out = stamp_document(doc, 'tok', **({'visible_mark': 'diagonal',"
@@ -317,10 +317,10 @@ def test_docx_restamp_replaces_and_merges_existing_custom_properties():
     assert read_stamp(restamped) == "second"
     assert b"first" not in b"".join(after.values())
     props = after[CUSTOM_PROPS_PART]
-    assert props.count(b'name="GremlinsStamp"') == 1 and b'name="Client"' in props
+    assert props.count(b'name="DocChipperStamp"') == 1 and b'name="Client"' in props
     assert b'pid="8"' in props
     assert after["[Content_Types].xml"].count(b"/docProps/custom.xml") == 1
-    assert after["word/_rels/document.xml.rels"].count(b"rIdGremlinsStamp") == 1
+    assert after["word/_rels/document.xml.rels"].count(b"rIdDocChipperStamp") == 1
 
 
 def test_docx_read_falls_back_to_the_custom_property():
@@ -350,9 +350,9 @@ def test_docx_renamed_stamp_parts_are_read_and_replaced():
     # Office re-saves rename custom XML parts and relationship ids. Keep a second
     # unrelated custom XML part to check that discovery does not overwrite it.
     renames = {
-        b"gremlinsStamp.xml": b"item2.xml",
-        b"gremlinsStampProps.xml": b"itemProps2.xml",
-        b"rIdGremlinsStamp": b"rId42",
+        b"docChipperStamp.xml": b"item2.xml",
+        b"docChipperStampProps.xml": b"itemProps2.xml",
+        b"rIdDocChipperStamp": b"rId42",
     }
     renamed = {}
     for name, data in members.items():
@@ -399,7 +399,7 @@ def test_docx_package_xml_handles_namespace_aliases_and_encodings(encoding):
             ET.fromstring(data)
     props = ET.fromstring(after[CUSTOM_PROPS_PART])
     assert [p[0].text for p in props if p.get("name") == "Client"] == ["keep"]
-    assert [p[0].text for p in props if p.get("name") == "GremlinsStamp"] == ["second-token"]
+    assert [p[0].text for p in props if p.get("name") == "DocChipperStamp"] == ["second-token"]
     assert read_stamp(second) == "second-token"
 
 
@@ -467,7 +467,7 @@ def test_png_stamp_keeps_pixel_chunks_and_replaces_on_restamp():
     restamped = ImageStamper().stamp(stamped, "second")
     assert read_stamp(restamped) == "second"
     assert TOKEN.encode() not in restamped.data
-    assert restamped.data.count(b"GremlinsStamp") == 1
+    assert restamped.data.count(b"DocChipperStamp") == 1
 
 
 def test_jpeg_stamp_keeps_scan_data_and_merges_xmp():
@@ -517,14 +517,14 @@ def test_pdf_first_stamp_merges_into_an_existing_xmp_packet(compress):
     assert stamped.startswith(original)
     xmp = PdfReader(io.BytesIO(stamped)).trailer["/Root"]["/Metadata"].get_object().get_data()
     assert b"original" in xmp
-    assert b"<gremlins:stamp>" + TOKEN.encode() + b"</gremlins:stamp>" in xmp
+    assert b"<docchipper:stamp>" + TOKEN.encode() + b"</docchipper:stamp>" in xmp
 
 
 @pytest.mark.parametrize("filename", ["a.pdf", "a.jpg"])
 def test_restamp_replaces_xmp_after_attribute_whitespace_changes(filename):
     original = _pdf().data if filename.endswith("pdf") else _jpeg()
     first = stamp_document(DocumentInput(original, filename), "recipient-A")
-    old, new = b'rdf:about="" xmlns:gremlins', b'rdf:about=""\nxmlns:gremlins'
+    old, new = b'rdf:about="" xmlns:docchipper', b'rdf:about=""\nxmlns:docchipper'
     if filename.endswith("pdf"):
         writer = PdfWriter(clone_from=PdfReader(io.BytesIO(first.data)))
         stream = writer._root_object["/Metadata"].get_object()

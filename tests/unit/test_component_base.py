@@ -1,7 +1,7 @@
 """Tests for PipelineComponentBase settings resolution.
 
 Ported from OpenContracts' ``test_pipeline_component_base.py``. OC resolved
-settings from the ``PipelineSettings`` DB singleton; Gremlins resolves them
+settings from the ``PipelineSettings`` DB singleton; Doc Chipper resolves them
 per field from explicit ``component_settings`` > ``env_var`` (read from the
 ``environ`` mapping) > dataclass default. Every test passes an explicit
 ``environ`` dict so ambient environment variables cannot leak in.
@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
-from gremlins.core.base_component import PipelineComponentBase
-from gremlins.core.settings_schema import (
+from doc_chipper.core.base_component import PipelineComponentBase
+from doc_chipper.core.settings_schema import (
     ConfigurationError,
     PipelineSetting,
     SettingType,
@@ -303,7 +303,7 @@ class TestLoadSettingsErrorPaths:
         fallback_instance = DummyComponentWithSettings.Settings(
             api_key="", service_url="", timeout=30, debug=False
         )
-        with patch("gremlins.core.settings_schema.create_settings_instance") as mock_create:
+        with patch("doc_chipper.core.settings_schema.create_settings_instance") as mock_create:
             mock_create.side_effect = [
                 ConfigurationError("test.path", ["api_key"]),
                 fallback_instance,
@@ -318,7 +318,7 @@ class TestLoadSettingsErrorPaths:
         """Unlike OC, ValueError from create_settings_instance is not swallowed."""
         component = DummyComponentWithSettings(environ={})
         with patch(
-            "gremlins.core.settings_schema.create_settings_instance",
+            "doc_chipper.core.settings_schema.create_settings_instance",
             side_effect=ValueError("No Settings dataclass"),
         ):
             with pytest.raises(ValueError):
@@ -326,7 +326,7 @@ class TestLoadSettingsErrorPaths:
 
 
 # ---------------------------------------------------------------------------
-# New: Gremlins env-var resolution
+# New: Doc Chipper env-var resolution
 # ---------------------------------------------------------------------------
 
 

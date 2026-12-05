@@ -1,18 +1,18 @@
 # The stateless extractor
 
-`gremlins extractor` is a second front end over the same pipeline the job
+`doc-chipper extractor` is a second front end over the same pipeline the job
 service runs. It exists for embedders that must not persist document plaintext
 anywhere outside their own keys, such as a sandboxed DMS unit. It takes bytes
 in and returns an extraction out. It keeps no Redis, no access keys, no
 webhooks and no blob store.
 
 ```
-gremlins extractor [--stdio | --socket PATH] [--max-documents N] [--require-tmpfs]
+doc-chipper extractor [--stdio | --socket PATH] [--max-documents N] [--require-tmpfs]
                    [--tmpdir DIR] [--settings-policy safe|all|none]
                    [--default-converter NAME] [--log-level LEVEL]
 ```
 
-The extractor imports only the standard library and Gremlins core. The
+The extractor imports only the standard library and Doc Chipper core. The
 `extractor` Docker target (`docker build --target extractor .`) installs
 `.[pdf,thumbnails,text]` only, with no FastAPI, uvicorn, Redis client or
 LlamaParse. `tests/unit/test_core_boundary.py` enforces this.
@@ -29,13 +29,13 @@ LlamaParse. `tests/unit/test_core_boundary.py` enforces this.
   - Failed extractions count toward N.
   - `hello` does not.
 - **Temp files.** Each request runs in a fresh directory under
-  `--tmpdir` / `$GREMLINS_TMPDIR`.
+  `--tmpdir` / `$DOC_CHIPPER_TMPDIR`.
   - For the duration of the request, that directory is the process temp dir
     (`tempfile.tempdir` and `TMPDIR`), so library temp files land there.
   - The directory is removed *before* the response is written.
   - If removal fails, the process answers with a `TempCleanupError` and exits 1.
   - A process killed with SIGKILL can't clean up. At startup, each extractor
-    removes `gremlins-req-*` dirs whose lock nobody holds.
+    removes `doc-chipper-req-*` dirs whose lock nobody holds.
     - Each live request holds an exclusive `flock` on its dir, so ownership
       holds across containers and PID namespaces.
     - A pool can therefore share one tmpfs. POSIX only.
@@ -55,7 +55,7 @@ LlamaParse. `tests/unit/test_core_boundary.py` enforces this.
   - Only registered component names resolve, never dotted class paths.
   - Per-request settings follow the `safe` policy: no secrets, and no
     URL/host/endpoint fields. It is the same check the service applies
-    (`gremlins.policy.check_settings`).
+    (`doc_chipper.policy.check_settings`).
   - Parser endpoints come from the environment, not from requests.
 
 ## Wire protocol
@@ -71,11 +71,11 @@ header  := {"id": str, "op": str, ..., "parts": [{"name": str, "length": int, "t
 Parts follow the header in the order the header lists them. A response echoes
 the request's `id`.
 
-`gremlins/extractor/protocol.py` uses only the standard library. You can
-vendor it, or use `gremlins.extractor.ExtractorClient`:
+`doc_chipper/extractor/protocol.py` uses only the standard library. You can
+vendor it, or use `doc_chipper.extractor.ExtractorClient`:
 
 ```python
-from gremlins.extractor import ExtractorClient, ExtractorError
+from doc_chipper.extractor import ExtractorClient, ExtractorError
 
 with ExtractorClient.spawn(["--max-documents", "100"]) as client:
     client.hello()
@@ -119,13 +119,13 @@ defaults. The job service and library defaults are `inline`, `false` and
 - **`images: "separate"`**
   - Each extracted image leaves its PAWLs token.
   - The token keeps `content_hash`/`format` and gains
-    `image_path: "gremlins-image:<content_hash>"`.
+    `image_path: "doc-chipper-image:<content_hash>"`.
   - The bytes arrive as an `image:<content_hash>` part, deduplicated.
   - The move happens after enrichers run, so enrichers see the classic export.
-    `gremlins.images.inline_images` reverses it.
+    `doc_chipper.images.inline_images` reverses it.
 - **`compact_pawls: true`**
   - `pawls_file_content` is compact v2 (`{"v": 2, "p": [...]}`, see
-    `gremlins.utils.compact_pawls`).
+    `doc_chipper.utils.compact_pawls`).
   - Pages with offsets carry `"o"`, a list parallel to `"t"` of each token's
     `char_start` (`null` where unknown).
   - `expand_pawls_pages` restores them.
@@ -175,7 +175,7 @@ It carries these parts:
 - **`diagnostics`**: `[{"code", "detail", "page", "component"}]`.
   - Components report codes such as `ocr_low_confidence`.
   - A skipped enricher or thumbnailer adds `partial`.
-- **`provenance`**: `{"gremlins_version", "components", "service_images",
+- **`provenance`**: `{"doc_chipper_version", "components", "service_images",
   "settings_hash"}`.
   - `components` maps each role (`parser`, `converter`, `enricher.0`, …,
     `thumbnailer`) to `name=module:Class`.
@@ -222,7 +222,7 @@ Any failure returns this header, and the process keeps serving:
  "diagnostics": []}
 ```
 
-- `transient` comes from `gremlins.classify_error`. The job worker makes its
+- `transient` comes from `doc_chipper.classify_error`. The job worker makes its
   retry decisions with the same function.
 - `code` is a diagnostic code, when known:
   - `encrypted`: a password-protected PDF, detected before any parser runs.
@@ -243,11 +243,11 @@ Any failure returns this header, and the process keeps serving:
 
 ```bash
 # Local, stdio:
-gremlins extractor --stdio
+doc-chipper extractor --stdio
 
 # Container, stdio, tmpfs temp dir:
-docker build --target extractor -t gremlins-extractor .
-docker run -i --rm --read-only --tmpfs /tmp gremlins-extractor          # --stdio --require-tmpfs
+docker build --target extractor -t doc-chipper-extractor .
+docker run -i --rm --read-only --tmpfs /tmp doc-chipper-extractor          # --stdio --require-tmpfs
 
 # Compose (Unix socket in the extractor-socket volume):
 docker compose --profile extractor up --build

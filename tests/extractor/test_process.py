@@ -8,16 +8,16 @@ import time
 
 import pytest
 
-from gremlins.extractor.client import ExtractorClient, ExtractorError
-from gremlins.extractor.server import MEMORY_FILESYSTEMS, filesystem_type
+from doc_chipper.extractor.client import ExtractorClient, ExtractorError
+from doc_chipper.extractor.server import MEMORY_FILESYSTEMS, filesystem_type
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _env(tmpdir) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GREMLINS_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DOC_CHIPPER_")}
     env["PYTHONPATH"] = os.pathsep.join([str(REPO), env.get("PYTHONPATH", "")])
-    env["GREMLINS_TMPDIR"] = str(tmpdir)
+    env["DOC_CHIPPER_TMPDIR"] = str(tmpdir)
     return env
 
 
@@ -106,9 +106,9 @@ def test_unix_socket_serves_sequential_connections(tmp_path):
             process.kill()
 
 
-def test_gremlins_cli_dispatches_to_extractor():
+def test_doc_chipper_cli_dispatches_to_extractor():
     result = subprocess.run(
-        [sys.executable, "-m", "gremlins.cli", "extractor", "--help"],
+        [sys.executable, "-m", "doc_chipper.cli", "extractor", "--help"],
         capture_output=True,
         text=True,
         timeout=30,

@@ -2,8 +2,8 @@
 
 import time
 
-from gremlins.service.models import JobRecord, JobStatus
-from gremlins.service.store import BLOB_INPUT, BLOB_RESULT, MemoryJobStore, RedisJobStore
+from doc_chipper.service.models import JobRecord, JobStatus
+from doc_chipper.service.store import BLOB_INPUT, BLOB_RESULT, MemoryJobStore, RedisJobStore
 
 
 def _record(job_id="j1") -> JobRecord:

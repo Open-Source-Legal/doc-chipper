@@ -11,12 +11,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from gremlins.core.document import DocumentInput
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.expanders.email_expander import EmailExpander
-from gremlins.options import PipelineOptions
-from gremlins.pipeline import run_pipeline
-from gremlins.registry import ComponentKind, get_component_class
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.expanders.email_expander import EmailExpander
+from doc_chipper.options import PipelineOptions
+from doc_chipper.pipeline import run_pipeline
+from doc_chipper.registry import ComponentKind, get_component_class
 from tests.unit.test_expanders import _email
 
 

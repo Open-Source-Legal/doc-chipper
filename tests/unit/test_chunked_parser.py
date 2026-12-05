@@ -9,31 +9,31 @@ from typing import Optional, cast
 from unittest import TestCase
 from unittest.mock import patch
 
-from gremlins.constants import DEFAULT_CHUNK_OVERLAP
-from gremlins.core.chunk_reassembler import (
+from doc_chipper.constants import DEFAULT_CHUNK_OVERLAP
+from doc_chipper.core.chunk_reassembler import (
     _annotation_signature,
 )
-from gremlins.core.chunk_reassembler import (
+from doc_chipper.core.chunk_reassembler import (
     offset_annotation as _offset_annotation,
 )
-from gremlins.core.chunk_reassembler import (
+from doc_chipper.core.chunk_reassembler import (
     offset_relationship as _offset_relationship,
 )
-from gremlins.core.chunked_parser import (
+from doc_chipper.core.chunked_parser import (
     BaseChunkedParser,
     _reassemble_chunk_results,
 )
-from gremlins.core.exceptions import DocumentParsingError
-from gremlins.core.file_types import FileTypeEnum
-from gremlins.core.parser import BaseParser
-from gremlins.parsers.docling_parser_rest import DoclingParser
-from gremlins.parsers.oc_text_parser import TxtParser
-from gremlins.types.dicts import (
+from doc_chipper.core.exceptions import DocumentParsingError
+from doc_chipper.core.file_types import FileTypeEnum
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.parsers.docling_parser_rest import DoclingParser
+from doc_chipper.parsers.oc_text_parser import TxtParser
+from doc_chipper.types.dicts import (
     OpenContractDocExport,
     OpenContractsAnnotationPythonType,
     OpenContractsRelationshipPythonType,
 )
-from gremlins.utils.pdf_splitting import get_pdf_page_count
+from doc_chipper.utils.pdf_splitting import get_pdf_page_count
 from tests.helpers import make_test_pdf, pdf_document
 
 
@@ -477,7 +477,7 @@ class TestBaseChunkedParserIntegration(TestCase):
         self.assertEqual(spy.call_args.args[0], doc.data)
         self.assertIs(spy.call_args.kwargs["document"], doc)
 
-    @patch("gremlins.core.chunked_parser.time.sleep")
+    @patch("doc_chipper.core.chunked_parser.time.sleep")
     def test_chunk_retry_on_transient_error(self, mock_sleep):
         """Transient chunk errors should be retried up to chunk_retry_limit."""
         doc = self.small_doc
@@ -499,7 +499,7 @@ class TestBaseChunkedParserIntegration(TestCase):
         self.assertEqual(call_count["value"], 2)
         mock_sleep.assert_called_once()
 
-    @patch("gremlins.core.chunked_parser.time.sleep")
+    @patch("doc_chipper.core.chunked_parser.time.sleep")
     def test_retry_backoff_capped_at_max(self, mock_sleep):
         """Backoff should be capped at MAX_CHUNK_RETRY_BACKOFF_SECONDS for high retry counts."""
         doc = self.small_doc
@@ -683,8 +683,8 @@ class TestSupportsChunkingFlag(TestCase):
         # *every* registered parser (current and future), not just the two
         # enumerated above. The flag must be True iff the parser is a
         # BaseChunkedParser subclass.
-        parsers = [ep.load() for ep in entry_points(group="gremlins.parsers")]
-        self.assertTrue(parsers, "no parsers registered under gremlins.parsers")
+        parsers = [ep.load() for ep in entry_points(group="doc_chipper.parsers")]
+        self.assertTrue(parsers, "no parsers registered under doc_chipper.parsers")
         for parser_cls in parsers:
             expected = issubclass(parser_cls, BaseChunkedParser)
             self.assertEqual(

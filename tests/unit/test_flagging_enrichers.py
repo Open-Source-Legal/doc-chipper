@@ -12,17 +12,17 @@ import pytest
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
-from gremlins.constants import SPAN_LABEL, TOKEN_LABEL
-from gremlins.core.parser import BaseParser
-from gremlins.enrichers.hyphenation_enricher import HyphenationEnricher
-from gremlins.enrichers.language_enricher import LanguageEnricher, detect_language
-from gremlins.enrichers.repeated_header_footer_enricher import (
+from doc_chipper.constants import SPAN_LABEL, TOKEN_LABEL
+from doc_chipper.core.parser import BaseParser
+from doc_chipper.enrichers.hyphenation_enricher import HyphenationEnricher
+from doc_chipper.enrichers.language_enricher import LanguageEnricher, detect_language
+from doc_chipper.enrichers.repeated_header_footer_enricher import (
     RepeatedHeaderFooterEnricher,
     group_lines,
 )
-from gremlins.pipeline import PipelineOptions, run_pipeline
-from gremlins.registry import ComponentKind, list_components
-from gremlins.utils.pdf_token_extraction import extract_pawls_tokens_from_pdf
+from doc_chipper.pipeline import PipelineOptions, run_pipeline
+from doc_chipper.registry import ComponentKind, list_components
+from doc_chipper.utils.pdf_token_extraction import extract_pawls_tokens_from_pdf
 from tests.helpers import pdf_document, text_document
 
 ENGLISH = (

@@ -8,17 +8,17 @@ not depend on a parser or the embedding pipeline.
 import unittest
 from typing import cast
 
-from gremlins.constants import OC_SECTION_LABEL, TOKEN_LABEL
-from gremlins.core.document import DocumentInput
-from gremlins.enrichers.pdf_outline_enricher import (
+from doc_chipper.constants import OC_SECTION_LABEL, TOKEN_LABEL
+from doc_chipper.core.document import DocumentInput
+from doc_chipper.enrichers.pdf_outline_enricher import (
     PdfOutlineEnricher,
     _walk_outline,
 )
-from gremlins.types.dicts import OpenContractDocExport, PawlsPagePythonType
-from gremlins.utils.pdf_token_matching import (
+from doc_chipper.types.dicts import OpenContractDocExport, PawlsPagePythonType
+from doc_chipper.utils.pdf_token_matching import (
     match_title_to_tokens as _match_title_to_tokens,
 )
-from gremlins.utils.pdf_token_matching import (
+from doc_chipper.utils.pdf_token_matching import (
     page_text_tokens as _page_text_tokens,
 )
 from tests.fixtures.pdf_generator import create_pdf_with_outline

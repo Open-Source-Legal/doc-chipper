@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-from gremlins.cli import build_parser, main
+from doc_chipper.cli import build_parser, main
 from tests.helpers import SAMPLE_TXT_FILE_ONE_PATH
 
 PARAGRAPHS = json.dumps({"text": {"chunkers": [{"name": "paragraph"}]}})
@@ -32,15 +32,15 @@ def test_components_lists_builtins(capsys):
 
 
 def test_worker_refuses_memory_backend(capsys, monkeypatch):
-    from gremlins.service import config
+    from doc_chipper.service import config
 
     config.get_settings.cache_clear()
-    monkeypatch.setenv("GREMLINS_REDIS_URL", "memory://")
+    monkeypatch.setenv("DOC_CHIPPER_REDIS_URL", "memory://")
     try:
         assert main(["worker"]) == 2
     finally:
         config.get_settings.cache_clear()
-    assert "GREMLINS_REDIS_URL" in capsys.readouterr().err
+    assert "DOC_CHIPPER_REDIS_URL" in capsys.readouterr().err
 
 
 def test_command_required():
@@ -52,12 +52,12 @@ def test_serve_without_service_extra_explains(capsys, monkeypatch):
     monkeypatch.setitem(sys.modules, "uvicorn", None)
     assert main(["serve"]) == 2
     err = capsys.readouterr().err
-    assert "os-legal-gremlins[service]" in err and "serve" in err
+    assert "doc-chipper[service]" in err and "serve" in err
 
 
 def test_worker_without_service_extra_explains(capsys, monkeypatch):
-    for name in [m for m in sys.modules if m.startswith("gremlins.service")]:
+    for name in [m for m in sys.modules if m.startswith("doc_chipper.service")]:
         monkeypatch.delitem(sys.modules, name)
     monkeypatch.setitem(sys.modules, "pydantic_settings", None)
     assert main(["worker"]) == 2
-    assert "os-legal-gremlins[service]" in capsys.readouterr().err
+    assert "doc-chipper[service]" in capsys.readouterr().err
