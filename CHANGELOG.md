@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+### Fixed
+
+- **A busy parser or converter service no longer fails a document for good.**
+  Docling, Docxodus, Warp-Ingest and Gotenberg treated every 4xx as permanent.
+  408 and 429 are now transient, through the shared
+  `core/exceptions.py::is_transient_http_status`. Docling's content-failure
+  signatures apply to 5xx bodies only.
+- **Secrets stay out of logs.** Docling, the text parser and the PDF and text
+  thumbnailers logged their kwargs unredacted. A `SECRET` settings field also
+  appeared in the `Settings` repr unless declared with `repr=False`;
+  `PipelineComponentBase` now drops it when the subclass is defined.
+
+Both fixes were made in OpenContracts after the pipeline was extracted.
+
+## 0.1.0
 
 ### Renamed to Doc Chipper
 
