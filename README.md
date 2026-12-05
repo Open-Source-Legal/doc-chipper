@@ -445,8 +445,9 @@ it isn't installed. The Docker image installs it.
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE). If you run a modified
-Gremlins as a network service, you must offer its users the modified source.
+[MIT](LICENSE). Portions are derived from
+[OpenContracts](https://github.com/Open-Source-Legal/OpenContracts), also MIT;
+see [NOTICE](NOTICE).
 
-Portions are derived from [OpenContracts](https://github.com/Open-Source-Legal/OpenContracts),
-used under the MIT License; see [NOTICE](NOTICE).
+The optional `[msg]` and `[pst]` extras install third-party packages under GPL
+and LGPL terms. Gremlins does not bundle them.

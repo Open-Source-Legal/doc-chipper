@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### License
+
+- Gremlins is now MIT-licensed. It was AGPL-3.0-only. MIT projects such as
+  OpenContracts can import it as a library. `NOTICE` lists the licences of the
+  optional `[msg]` and `[pst]` dependencies.
+
 ### Mail containers ([#3](https://github.com/Open-Source-Legal/Gremlins/issues/3))
 
 - `mbox`, `msg` and `pst` expanders return bounded children without running
