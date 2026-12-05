@@ -17,7 +17,7 @@ classifiers = [
   "Topic :: Text Processing",
 ]
 dependencies = [
-  "pypdf>=6.0,<7",
+  "pypdf>=6.0,<8",
   "requests>=2.32,<3",
   "typing_extensions>=4.10",
 ]

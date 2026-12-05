@@ -16,6 +16,10 @@
 
 Both fixes were made in OpenContracts after the pipeline was extracted.
 
+### Changed
+
+- pypdf 7 is allowed (`pypdf>=6.0,<8`). OpenContracts requires `pypdf>=7.2`.
+
 ## 0.1.0
 
 ### Renamed to Doc Chipper
