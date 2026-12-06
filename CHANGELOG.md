@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1
+
+### Fixed
+
+- **A PDF with no pages is a permanent error.** 0.3.0's
+  `BaseChunkedParser.parse_pdf_bytes` raised a bare `IndexError` on one,
+  which a host reads as an unexpected failure and retries.
+  `BaseChunkedParser.plan_chunks` now raises a permanent
+  `DocumentParsingError`, so the whole-document parse and a host that fans
+  chunks out fail the same way, before any request to the parser service.
+
 ## 0.3.0
 
 ### Added
