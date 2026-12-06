@@ -652,6 +652,27 @@ class TestHostOrchestratedChunking(TestCase):
             parser.plan_chunks(self.pdf)
         self.assertFalse(misconfigured.exception.is_transient)
 
+    def test_a_pdf_with_no_pages_is_a_permanent_error(self):
+        """There is no page to plan a chunk over, and retrying changes nothing."""
+        empty = make_test_pdf(0)
+        parsed_chunks = []
+
+        class RecordingParser(HostParser):
+            def _parse_single_chunk_impl(self, document, chunk_pdf_bytes, **kw):
+                parsed_chunks.append(chunk_pdf_bytes)
+                return super()._parse_single_chunk_impl(document, chunk_pdf_bytes, **kw)
+
+        parser = RecordingParser()
+        with self.assertRaises(DocumentParsingError) as planned:
+            parser.plan_chunks(empty, label="42")
+        self.assertFalse(planned.exception.is_transient)
+        self.assertIn("document 42", str(planned.exception))
+
+        with self.assertRaises(DocumentParsingError) as parsed:
+            parser.parse_document(pdf_document(empty, filename="empty.pdf"))
+        self.assertFalse(parsed.exception.is_transient)
+        self.assertEqual(parsed_chunks, [])
+
     def test_host_run_equals_parse_pdf_bytes(self):
         hooked = []
 
