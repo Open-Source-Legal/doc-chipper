@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- **A host can fan chunks out itself.** `BaseChunkedParser.plan_chunks`,
+  `parse_chunk` and `reassemble_chunks` make the same parse as
+  `parse_pdf_bytes`, for an application that runs each chunk as its own task.
+  `parse_chunk` applies the component settings and makes one attempt;
+  `reassemble_chunks` accepts a generator, so results can be loaded one at a
+  time.
+- **A host can set the image limits.**
+  `utils/pdf_token_extraction.py::configure_image_limits` replaces the
+  per-image and per-document size limits and the garbage-collection interval
+  read from `DOC_CHIPPER_*` environment variables.
+
 ## 0.2.0
 
 ### Fixed

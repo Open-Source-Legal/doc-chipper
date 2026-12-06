@@ -55,9 +55,13 @@ import contract is unchanged.
 - Parser settings come from the Doc Chipper service's environment (or per-job
   `settings`), not from OpenContracts' `PipelineSettings` database row.
 - Chunked Docling parsing runs chunks in a thread pool inside one worker
-  rather than as a Celery chord.
+  rather than as a Celery chord. A host keeps its own fan-out with
+  `core/chunked_parser.py::BaseChunkedParser.plan_chunks`, `parse_chunk` and
+  `reassemble_chunks`.
 - Extracted images are inline base64 in PAWLs image tokens unless the host
-  registers an `ImageStore`.
+  registers an `ImageStore`. Image size limits come from `DOC_CHIPPER_*`
+  environment variables unless the host calls
+  `utils/pdf_token_extraction.py::configure_image_limits`.
 - Call-time kwargs override component settings. In OpenContracts, component
   settings won (its issue #2115). Doc Chipper has no legacy seed channel, so the
   most specific input wins.

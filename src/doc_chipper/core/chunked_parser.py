@@ -15,6 +15,7 @@ import io
 import logging
 import time
 from abc import abstractmethod
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import ClassVar, Optional, cast
 
@@ -159,6 +160,88 @@ class BaseChunkedParser(BaseParser):
         return reassembled
 
     # ------------------------------------------------------------------
+    # Host-orchestrated chunking
+    # ------------------------------------------------------------------
+    # ``parse_pdf_bytes`` parses every chunk in this process. A host that fans
+    # chunks out itself (across a task queue, say) makes the same parse from
+    # three calls: plan_chunks, parse_chunk once per chunk, reassemble_chunks.
+
+    def plan_chunks(self, pdf_bytes: bytes, *, label: str = "document") -> list[PageChunk]:
+        """The page ranges a parse of ``pdf_bytes`` is split into.
+
+        One entry means the document is parsed whole. Split each range with
+        :func:`split_pdf_by_page_range` and pass its ``start`` as the chunk's
+        ``page_offset``.
+
+        Raises:
+            DocumentParsingError: Permanent, for an unreadable PDF or an
+                invalid chunking configuration.
+        """
+        try:
+            page_count = get_pdf_page_count(pdf_bytes)
+        except ValueError as e:
+            raise DocumentParsingError(
+                f"Cannot determine page count for document {label}: {e}",
+                is_transient=False,
+            ) from e
+        try:
+            return calculate_page_chunks_with_overlap(
+                page_count,
+                self.max_pages_per_chunk,
+                self.min_pages_for_chunking,
+                overlap=self.chunk_overlap,
+            )
+        except ValueError as e:
+            raise DocumentParsingError(str(e), is_transient=False) from e
+
+    def parse_chunk(
+        self,
+        document: DocumentInput,
+        chunk_pdf_bytes: bytes,
+        *,
+        chunk_index: int,
+        total_chunks: int,
+        page_offset: int,
+        **direct_kwargs,
+    ) -> Optional[OpenContractDocExport]:
+        """Parse one planned chunk, once, with the settings a whole parse uses.
+
+        There is no retry here: the host decides whether and when to retry,
+        from the error's ``is_transient``. Returns ``None`` when the parser
+        produced nothing for the chunk.
+        """
+        return self._parse_single_chunk_impl(
+            document=document,
+            chunk_pdf_bytes=chunk_pdf_bytes,
+            chunk_index=chunk_index,
+            total_chunks=total_chunks,
+            page_offset=page_offset,
+            **self.merge_kwargs(direct_kwargs),
+        )
+
+    def reassemble_chunks(
+        self,
+        document: DocumentInput,
+        chunk_results: Iterable[OpenContractDocExport],
+        page_offsets: Sequence[int],
+        pdf_bytes: bytes,
+        **direct_kwargs,
+    ) -> OpenContractDocExport:
+        """Merge chunk results, in chunk order, into the document's export.
+
+        ``chunk_results`` may be a generator: results are merged one at a
+        time, so a host can load each from its own storage without holding
+        them all. ``pdf_bytes`` is the whole document, for the post-reassembly
+        step (Docling's image extraction).
+        """
+        reassembler = ChunkReassembler()
+        for index, chunk in enumerate(chunk_results):
+            reassembler.add_chunk(chunk, page_offset=page_offsets[index], chunk_index=index)
+        return self._post_reassemble_hook(
+            document, reassembler.finalize(), pdf_bytes, **self.merge_kwargs(direct_kwargs)
+        )
+
+    # ------------------------------------------------------------------
     # Core implementation – replaces BaseParser._parse_document_impl
     # ------------------------------------------------------------------
 
@@ -196,15 +279,6 @@ class BaseChunkedParser(BaseParser):
         if document is None:
             document = DocumentInput(data=pdf_bytes, filename="document.pdf")
 
-        # Determine page count and chunk boundaries
-        try:
-            page_count = get_pdf_page_count(pdf_bytes)
-        except ValueError as e:
-            raise DocumentParsingError(
-                f"Cannot determine page count for document {document.label}: {e}",
-                is_transient=False,
-            ) from e
-
         # Validate config eagerly — a misconfigured parser should fail
         # consistently regardless of document size.
         if self.max_concurrent_chunks <= 0:
@@ -213,15 +287,9 @@ class BaseChunkedParser(BaseParser):
                 is_transient=False,
             )
 
-        try:
-            chunks = calculate_page_chunks_with_overlap(
-                page_count,
-                self.max_pages_per_chunk,
-                self.min_pages_for_chunking,
-                overlap=self.chunk_overlap,
-            )
-        except ValueError as e:
-            raise DocumentParsingError(str(e), is_transient=False) from e
+        chunks = self.plan_chunks(pdf_bytes, label=document.label)
+        # The last chunk's parse range ends on the document's last page.
+        page_count = chunks[-1].end
 
         if len(chunks) <= 1:
             # No chunking needed – parse the whole document in one shot
