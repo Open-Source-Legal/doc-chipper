@@ -26,7 +26,7 @@ from doc_chipper.core.exceptions import (
 )
 from doc_chipper.extraction import Diagnostic, Extraction, classify_error
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 
 def get_parser(name, component_settings=None):

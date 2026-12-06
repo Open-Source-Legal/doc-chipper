@@ -14,7 +14,7 @@ from doc_chipper.parsers.docling_parser_rest import (
     maybe_add_cloud_run_auth,
 )
 from doc_chipper.types.dicts import BoundingBoxPythonType
-from tests.helpers import pdf_document
+from tests.helpers import make_test_pdf, pdf_document
 
 PAGE_COUNT_PATCH = "doc_chipper.core.chunked_parser.get_pdf_page_count"
 REQUESTS_POST_PATCH = "doc_chipper.parsers.docling_parser_rest.requests.post"
@@ -189,6 +189,14 @@ class TestDoclingParser(TestCase):
 
         # Verify the error is marked as transient (server errors are transient)
         self.assertTrue(ctx.exception.is_transient)
+
+    @patch(REQUESTS_POST_PATCH)
+    def test_a_pdf_with_no_pages_is_rejected_without_a_request(self, mock_post):
+        with self.assertRaises(DocumentParsingError) as ctx:
+            self.parser.parse_document(pdf_document(make_test_pdf(0)))
+
+        self.assertFalse(ctx.exception.is_transient)
+        mock_post.assert_not_called()
 
     def test_custom_settings(self):
         """Explicit component settings override the Settings dataclass defaults."""

@@ -169,13 +169,13 @@ class BaseChunkedParser(BaseParser):
     def plan_chunks(self, pdf_bytes: bytes, *, label: str = "document") -> list[PageChunk]:
         """The page ranges a parse of ``pdf_bytes`` is split into.
 
-        One entry means the document is parsed whole. Split each range with
-        :func:`split_pdf_by_page_range` and pass its ``start`` as the chunk's
-        ``page_offset``.
+        There is always at least one entry, and one entry means the document
+        is parsed whole. Split each range with :func:`split_pdf_by_page_range`
+        and pass its ``start`` as the chunk's ``page_offset``.
 
         Raises:
-            DocumentParsingError: Permanent, for an unreadable PDF or an
-                invalid chunking configuration.
+            DocumentParsingError: Permanent, for an unreadable PDF, a PDF with
+                no pages or an invalid chunking configuration.
         """
         try:
             page_count = get_pdf_page_count(pdf_bytes)
@@ -184,6 +184,10 @@ class BaseChunkedParser(BaseParser):
                 f"Cannot determine page count for document {label}: {e}",
                 is_transient=False,
             ) from e
+        if page_count == 0:
+            raise DocumentParsingError(
+                f"The PDF for document {label} has no pages", is_transient=False
+            )
         try:
             return calculate_page_chunks_with_overlap(
                 page_count,
