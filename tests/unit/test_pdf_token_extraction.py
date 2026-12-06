@@ -1665,3 +1665,35 @@ def test_size_limit_constants_read_from_env(monkeypatch):
         importlib.reload(mod)
     assert mod.MAX_IMAGE_SIZE_BYTES == 10 * 1024 * 1024
     assert mod.MAX_TOTAL_IMAGES_SIZE_BYTES == 100 * 1024 * 1024
+
+
+def test_configure_image_limits_overrides_only_what_is_given():
+    """A host that keeps these limits in its own settings sets them here."""
+    import doc_chipper.utils.pdf_token_extraction as mod
+
+    before = (
+        mod.MAX_IMAGE_SIZE_BYTES,
+        mod.MAX_TOTAL_IMAGES_SIZE_BYTES,
+        mod.IMAGE_EXTRACTION_GC_INTERVAL_PAGES,
+    )
+    try:
+        mod.configure_image_limits(max_total_images_size_bytes=150, gc_interval_pages=0)
+
+        assert mod.MAX_IMAGE_SIZE_BYTES == before[0]
+        assert mod.MAX_TOTAL_IMAGES_SIZE_BYTES == 150
+        assert mod.IMAGE_EXTRACTION_GC_INTERVAL_PAGES == 0
+
+        mod.configure_image_limits(max_image_size_bytes=99)
+        assert mod.MAX_IMAGE_SIZE_BYTES == 99
+        assert mod.MAX_TOTAL_IMAGES_SIZE_BYTES == 150
+    finally:
+        mod.configure_image_limits(
+            max_image_size_bytes=before[0],
+            max_total_images_size_bytes=before[1],
+            gc_interval_pages=before[2],
+        )
+    assert (
+        mod.MAX_IMAGE_SIZE_BYTES,
+        mod.MAX_TOTAL_IMAGES_SIZE_BYTES,
+        mod.IMAGE_EXTRACTION_GC_INTERVAL_PAGES,
+    ) == before

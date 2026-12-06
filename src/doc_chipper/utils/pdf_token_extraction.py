@@ -59,6 +59,29 @@ IMAGE_EXTRACTION_GC_INTERVAL_PAGES = int(
 )
 
 
+def configure_image_limits(
+    *,
+    max_image_size_bytes: Optional[int] = None,
+    max_total_images_size_bytes: Optional[int] = None,
+    gc_interval_pages: Optional[int] = None,
+) -> None:
+    """Replace the limits read from the environment; ``None`` keeps one as is.
+
+    For an embedding application that keeps these limits in its own settings,
+    as :func:`doc_chipper.utils.image_store.set_image_store` is for its
+    storage. Process-wide, like the store. The extraction DPI is not here:
+    callers pass ``dpi`` to the extraction functions.
+    """
+    global MAX_IMAGE_SIZE_BYTES, MAX_TOTAL_IMAGES_SIZE_BYTES
+    global IMAGE_EXTRACTION_GC_INTERVAL_PAGES
+    if max_image_size_bytes is not None:
+        MAX_IMAGE_SIZE_BYTES = max_image_size_bytes
+    if max_total_images_size_bytes is not None:
+        MAX_TOTAL_IMAGES_SIZE_BYTES = max_total_images_size_bytes
+    if gc_interval_pages is not None:
+        IMAGE_EXTRACTION_GC_INTERVAL_PAGES = gc_interval_pages
+
+
 def _close_quietly(obj: Any) -> None:
     """Best-effort ``close()`` on PIL Images / BytesIO buffers. Errors swallowed."""
     if obj is None:

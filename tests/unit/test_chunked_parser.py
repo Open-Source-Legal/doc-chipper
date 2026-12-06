@@ -33,7 +33,7 @@ from doc_chipper.types.dicts import (
     OpenContractsAnnotationPythonType,
     OpenContractsRelationshipPythonType,
 )
-from doc_chipper.utils.pdf_splitting import get_pdf_page_count
+from doc_chipper.utils.pdf_splitting import get_pdf_page_count, split_pdf_by_page_range
 from tests.helpers import make_test_pdf, pdf_document
 
 
@@ -613,6 +613,102 @@ class TestBaseChunkedParserIntegration(TestCase):
 # ======================================================================
 # Reassembly determinism / golden equivalence tests
 # ======================================================================
+
+
+class HostParser(ConcreteChunkedParser):
+    """A chunked parser set up the real way: the public calls resolve settings."""
+
+    def __init__(self, chunk_results=None):
+        BaseChunkedParser.__init__(self, environ={})
+        self._chunk_results = chunk_results or {}
+        self.max_pages_per_chunk = 30
+        self.min_pages_for_chunking = 75
+
+
+class TestHostOrchestratedChunking(TestCase):
+    """plan_chunks → parse_chunk → reassemble_chunks: the same parse as
+    ``parse_pdf_bytes``, for a host that fans the chunks out itself."""
+
+    def setUp(self):
+        self.pdf = make_test_pdf(100)
+        self.doc = pdf_document(self.pdf, filename="large_test.pdf")
+
+    def test_plan_is_the_ranges_parse_pdf_bytes_uses(self):
+        chunks = HostParser().plan_chunks(self.pdf)
+
+        self.assertEqual(
+            [(c.start, c.end) for c in chunks], [(0, 30), (30, 60), (60, 90), (90, 100)]
+        )
+        self.assertEqual(len(HostParser().plan_chunks(make_test_pdf(10))), 1)
+
+    def test_plan_reports_bad_input_as_permanent(self):
+        parser = HostParser()
+        with self.assertRaises(DocumentParsingError) as unreadable:
+            parser.plan_chunks(b"not a pdf")
+        self.assertFalse(unreadable.exception.is_transient)
+
+        parser.max_pages_per_chunk = 0
+        with self.assertRaises(DocumentParsingError) as misconfigured:
+            parser.plan_chunks(self.pdf)
+        self.assertFalse(misconfigured.exception.is_transient)
+
+    def test_host_run_equals_parse_pdf_bytes(self):
+        hooked = []
+
+        class HookParser(HostParser):
+            def _post_reassemble_hook(self, document, reassembled, pdf_bytes, **kw):
+                hooked.append(pdf_bytes)
+                reassembled["title"] = "HOOKED"
+                return reassembled
+
+        def parser():
+            return HookParser(
+                chunk_results={
+                    index: _make_chunk_result(num_pages=2, content=f"chunk {index}")
+                    for index in range(4)
+                }
+            )
+
+        expected = parser().parse_pdf_bytes(self.pdf, document=self.doc)
+        hooked.clear()
+
+        host = parser()
+        chunks = host.plan_chunks(self.pdf)
+        results = (
+            host.parse_chunk(
+                self.doc,
+                split_pdf_by_page_range(self.pdf, chunk.start, chunk.end),
+                chunk_index=index,
+                total_chunks=len(chunks),
+                page_offset=chunk.start,
+            )
+            for index, chunk in enumerate(chunks)
+        )
+        combined = host.reassemble_chunks(
+            self.doc, results, [chunk.start for chunk in chunks], self.pdf
+        )
+
+        self.assertEqual(combined, expected)
+        self.assertEqual(combined["title"], "HOOKED")
+        self.assertEqual(hooked, [self.pdf])
+
+    @patch("doc_chipper.core.chunked_parser.time.sleep")
+    def test_parse_chunk_makes_one_attempt(self, mock_sleep):
+        """The host owns retries; the in-process path's retry loop is skipped."""
+        attempts = []
+
+        class FailingParser(HostParser):
+            def _parse_single_chunk_impl(self, document, chunk_pdf_bytes, **kw):
+                attempts.append(kw["chunk_index"])
+                raise DocumentParsingError("service busy", is_transient=True)
+
+        with self.assertRaises(DocumentParsingError):
+            FailingParser().parse_chunk(
+                self.doc, self.pdf, chunk_index=2, total_chunks=4, page_offset=60
+            )
+
+        self.assertEqual(attempts, [2])
+        mock_sleep.assert_not_called()
 
 
 class TestReassemblyGoldenEquivalence(TestCase):

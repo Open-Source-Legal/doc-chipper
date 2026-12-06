@@ -205,6 +205,19 @@ environment variable → the dataclass default. Call-time kwargs to
 images are inlined as base64 in their PAWLs tokens. To store them elsewhere,
 register an `ImageStore` (`doc_chipper.utils.image_store.set_image_store`).
 
+An application that embeds the library can also keep two things under its own
+control:
+
+- **Image limits.** The per-image and per-document size limits come from
+  `DOC_CHIPPER_MAX_IMAGE_SIZE_BYTES` and `DOC_CHIPPER_MAX_TOTAL_IMAGES_SIZE_BYTES`.
+  A host with its own settings sets them with
+  `doc_chipper.utils.pdf_token_extraction.configure_image_limits(...)`.
+- **Chunk fan-out.** A chunked parser (`docling`) parses every chunk in the
+  calling process. A host that fans chunks out itself, across a task queue for
+  example, makes the same parse from `plan_chunks(pdf_bytes)`,
+  `parse_chunk(...)` once per chunk, and `reassemble_chunks(...)`. `parse_chunk`
+  does not retry; the host decides from the error's `is_transient`.
+
 ## Stateless extractor
 
 For embedders that must not let plaintext persist outside their own keys,

@@ -951,6 +951,28 @@ class TestDoclingParserFlagSettings(TestCase):
         self.assertTrue(parser.roll_up_groups)
         self.assertFalse(parser.llm_enhanced_hierarchy)
 
+    @patch(REQUESTS_POST_PATCH)
+    def test_parse_chunk_applies_component_settings(self, mock_post):
+        """A host parsing one chunk gets the same settings a whole parse does."""
+        mock_post.return_value = MockResponse(200, {"pawlsFileContent": [], "labelledText": []})
+        parser = DoclingParser(
+            component_settings={"service_url": "http://docling.test/parse/", "force_ocr": True},
+            environ={},
+        )
+
+        parser.parse_chunk(
+            pdf_document(b"%PDF-1.4", document_id="7"),
+            b"%PDF-1.4 chunk",
+            chunk_index=1,
+            total_chunks=3,
+            page_offset=50,
+        )
+
+        self.assertEqual(mock_post.call_args.args, ("http://docling.test/parse/",))
+        sent = mock_post.call_args.kwargs["json"]
+        self.assertTrue(sent["force_ocr"])
+        self.assertEqual(sent["filename"], "doc_7_chunk1.pdf")
+
 
 class TestDoclingCloudRunAuth(TestCase):
     """Cloud Run IAM auth attached to Docling requests (``doc_chipper.utils.cloud``).
