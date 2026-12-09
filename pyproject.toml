@@ -17,6 +17,9 @@ classifiers = [
   "Topic :: Text Processing",
 ]
 dependencies = [
+  # The export types, shared with OpenContracts, Tabula Razer and PlasmaPDF.
+  # A release series (0.1.x) only adds types and optional keys.
+  "contract-data-model>=0.1,<0.2",
   "pypdf>=6.0,<8",
   "requests>=2.32,<3",
   "typing_extensions>=4.10",
@@ -58,6 +61,7 @@ pst = ["libpff-python>=20231205"]
 all = ["doc-chipper[pdf,thumbnails,text,llamaparse,gcp,service,client,msg,pst]"]
 dev = [
   "doc-chipper[pdf,thumbnails,text,service,client,msg]",
+  "contract-data-model[validate]>=0.1,<0.2",
   "pytest>=8.0",
   "pytest-cov>=5.0",
   "fakeredis>=2.23",

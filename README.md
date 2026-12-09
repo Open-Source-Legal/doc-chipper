@@ -421,8 +421,10 @@ client ──POST /v1/jobs──▶ API (stateless) ──▶ Redis: record, inp
 
 ## Output format
 
-Results are `doc_chipper.types.dicts.OpenContractDocExport`, the same
-`TypedDict` OpenContracts imports:
+Results are `OpenContractDocExport`, declared in
+[`contract-data-model`](https://github.com/Open-Source-Legal/contract-data-model)
+(the `TypedDict`s OpenContracts shares, with their JSON Schema) and
+re-exported as `doc_chipper.types.dicts.OpenContractDocExport`:
 
 ```jsonc
 {
