@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Doc Chipper (`doc-chipper`, package `doc_chipper` under `src/`) is OpenContracts' document-parsing pipeline extracted into a standalone project: a Python library of parsers/converters/enrichers/thumbnailers plus an HTTP job service (FastAPI API + Redis-backed workers). The contract is bytes in → `OpenContractDocExport` out (`doc_chipper/types/dicts.py`), the same TypedDict OpenContracts imports — keep its shape compatible. Doc Chipper is MIT-licensed, like the OpenContracts code it was ported from (see `NOTICE`).
+Doc Chipper (`doc-chipper`, package `doc_chipper` under `src/`) is OpenContracts' document-parsing pipeline extracted into a standalone project: a Python library of parsers/converters/enrichers/thumbnailers plus an HTTP job service (FastAPI API + Redis-backed workers). The contract is bytes in → `OpenContractDocExport` out. The export types are declared in the `contract-data-model` package, which OpenContracts shares; `doc_chipper/types/dicts.py` and `enums.py` re-export it. Change a shape there, not here (`tests/unit/test_shared_types.py` checks pipeline output against its JSON Schema). Doc Chipper is MIT-licensed, like the OpenContracts code it was ported from (see `NOTICE`).
 
 ## Commands
 

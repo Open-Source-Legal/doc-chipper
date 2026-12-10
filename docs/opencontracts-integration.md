@@ -1,8 +1,9 @@
 # Using Doc Chipper output in OpenContracts
 
 Doc Chipper's result is `OpenContractDocExport`, the exact type OpenContracts'
-parsers returned before extraction (`doc_chipper/types/dicts.py` is kept
-identical to `opencontractserver/types/dicts.py`). OpenContracts persists that
+parsers returned before extraction. Both projects take it from the
+[`contract-data-model`](https://github.com/Open-Source-Legal/contract-data-model)
+package. OpenContracts persists that
 shape with `opencontractserver/pipeline/base/parser.py::BaseParser.save_parsed_data`.
 That step (label creation, annotation/relationship import, structural
 annotation sets, PAWLs compaction) intentionally stayed in OpenContracts.

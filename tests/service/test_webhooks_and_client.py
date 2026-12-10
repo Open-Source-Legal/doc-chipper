@@ -95,12 +95,45 @@ def test_webhook_failures_are_swallowed(monkeypatch, recorder):
     assert webhooks.deliver(_finished(), make_settings()) is False
 
 
+# Headers that describe the body as the server framed it; httpx reframes the rebuilt one.
+_FRAMING_HEADERS = {"content-encoding", "content-length", "transfer-encoding"}
+
+
+class _TestClientTransport(httpx.BaseTransport):
+    """Carry the client's httpx requests through Starlette's test client.
+
+    The test client speaks httpx2 when that package is installed, and its own
+    transport then returns httpx2 streams, which an httpx client rejects. This
+    forwards each request to the test client and rebuilds the response in httpx.
+    """
+
+    def __init__(self, http: TestClient) -> None:
+        self._http = http
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        response = self._http.request(
+            request.method,
+            str(request.url),
+            headers=request.headers.multi_items(),
+            content=request.read(),
+            follow_redirects=False,
+        )
+        headers = [
+            (name, value)
+            for name, value in response.headers.multi_items()
+            if name.lower() not in _FRAMING_HEADERS
+        ]
+        return httpx.Response(
+            response.status_code, headers=headers, content=response.content, request=request
+        )
+
+
 @pytest.fixture
 def live_client():
     store = MemoryJobStore(3600, 30)
     app = create_app(settings=make_settings(worker_concurrency=1), store=store, run_worker=True)
     with TestClient(app) as http:
-        client = DocChipperClient("http://testserver", transport=http._transport)
+        client = DocChipperClient("http://testserver", transport=_TestClientTransport(http))
         yield client
         client.close()
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The export types come from `contract-data-model`.**
+  `doc_chipper/types/dicts.py` was a hand-kept copy of OpenContracts'
+  `types/dicts.py`. Both projects now depend on
+  [`contract-data-model`](https://github.com/Open-Source-Legal/contract-data-model)
+  (`>=0.1,<0.2`), and `doc_chipper.types.dicts` and `doc_chipper.types.enums`
+  re-export it, so every import path and type name still works. No shape
+  changes. `tests/unit/test_shared_types.py` checks text, Markdown and PDF
+  pipeline output against the JSON Schema that package ships.
+
 ## 0.3.1
 
 ### Fixed

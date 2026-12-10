@@ -72,8 +72,8 @@ jobs:
           docker run -d --name worker --network doc-chipper-ci \
             -e DOC_CHIPPER_REDIS_URL=redis://redis:6379/0 doc-chipper:ci worker
           for i in $(seq 1 30); do curl -fsS localhost:8000/readyz && break; sleep 2; done
-          pip install httpx
-          PYTHONPATH=src python - <<'PY'
+          pip install ".[client]"
+          python - <<'PY'
           from doc_chipper.client import DocChipperClient
           c = DocChipperClient("http://localhost:8000")
           job = c.submit(b"First clause.\n\nSecond clause.", filename="a.txt",
