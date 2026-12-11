@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 ### Changed
 
@@ -12,6 +12,8 @@
   re-export it, so every import path and type name still works. No shape
   changes. `tests/unit/test_shared_types.py` checks text, Markdown and PDF
   pipeline output against the JSON Schema that package ships.
+  Installing Doc Chipper now installs `contract-data-model`; an application
+  that pins both must pin a `0.1` release of it.
 
 ## 0.3.1
 
