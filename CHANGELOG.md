@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Doc Chipper now requires `contract-data-model>=0.1.1,<0.2` and re-exports
+  the shared compact PAWLS v2 types. The extractor keeps its existing JSON
+  format, offset handling and expanded fallback for oversized pages.
+
 ## 0.4.0
 
 ### Changed

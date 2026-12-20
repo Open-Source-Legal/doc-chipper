@@ -6,19 +6,38 @@ service (``doc_chipper.service``) stores it; the stateless extractor
 failures with :func:`classify_error`, so the service's retry decisions and the
 extractor's error responses cannot drift apart.
 
-``Extraction.export`` is the unchanged :class:`OpenContractDocExport`, the
-OpenContracts import contract. Diagnostics, provenance and out-of-line images
+``Extraction.export`` is an :class:`OpenContractDocExport` unless the pipeline
+compacts its PAWLS layer. Diagnostics, provenance and out-of-line images
 live beside it, never inside it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Optional, get_args
+from typing import Any, Literal, NotRequired, Optional, get_args
 
 from doc_chipper.core.document import DocumentInput
 from doc_chipper.core.exceptions import ComponentNotFoundError, DocChipperError
-from doc_chipper.types.dicts import OpenContractDocExport
+from doc_chipper.types.dicts import (
+    CompactPawlsType,
+    OpenContractDocExport,
+    OpenContractsDocAnnotations,
+)
+
+
+class CompactDocExport(OpenContractsDocAnnotations):
+    """Extractor output before expanding PAWLS for OpenContracts import."""
+
+    title: str
+    content: str
+    description: str | None
+    custom_meta: NotRequired[dict[str, Any] | None]
+    pawls_file_content: CompactPawlsType
+    page_count: int
+    file_type: NotRequired[str | None]
+    structural_set_hash: NotRequired[str | None]
+    pdf_file_hash: NotRequired[str | None]
+
 
 # Machine-readable reasons a document was not (fully) extracted.
 DiagnosticCode = Literal[
@@ -93,7 +112,7 @@ class Provenance:
 class Extraction:
     """Everything one pipeline run produced for one document."""
 
-    export: OpenContractDocExport
+    export: OpenContractDocExport | CompactDocExport
     parser: str
     converted_by: Optional[str] = None
     enrichers_applied: list[str] = field(default_factory=list)

@@ -40,6 +40,7 @@ from doc_chipper.core.file_types import FileTypeEnum
 from doc_chipper.core.parser import BaseParser
 from doc_chipper.core.thumbnailer import BaseThumbnailGenerator
 from doc_chipper.extraction import (
+    CompactDocExport,
     Diagnostic,
     Extraction,
     ImageOutput,
@@ -288,9 +289,12 @@ def run_pipeline(
     images: dict[str, ImageOutput] = {}
     if options.images == IMAGES_SEPARATE:
         export, images = hoist_images(export)
+    output: OpenContractDocExport | CompactDocExport = export
     pages = export.get("pawls_file_content")
     if options.compact_pawls and isinstance(pages, list) and pages:
-        export = {**export, "pawls_file_content": compact_pawls_pages(export["pawls_file_content"])}  # type: ignore[typeddict-item]
+        layer = compact_pawls_pages(pages)
+        if isinstance(layer, dict):
+            output = {**export, "pawls_file_content": layer}
 
     # 5. Thumbnail (non-fatal).
     thumbnail: Optional[tuple[bytes, str]] = None
@@ -300,7 +304,7 @@ def run_pipeline(
         )
 
     return Extraction(
-        export=export,
+        export=output,
         parser=parser_name,
         converted_by=converted_by,
         converted_pdf=converted_pdf,

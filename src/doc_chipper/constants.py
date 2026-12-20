@@ -5,6 +5,8 @@ package live here so every parser, converter and service module draws from a
 single source of truth.
 """
 
+from typing import Final
+
 # --- MIME types --------------------------------------------------------------
 PDF_MIME_TYPE = "application/pdf"
 OCTET_STREAM_MIME_TYPE = "application/octet-stream"
@@ -76,7 +78,7 @@ COMPACT_JSON_MAX_RANGE_SPAN = 10_000
 COMPACT_JSON_MAX_TOTAL_TOKENS = 50_000
 
 # --- Compact PAWLs ----------------------------------------------------------------
-COMPACT_PAWLS_VERSION = 2
+COMPACT_PAWLS_VERSION: Final = 2
 COMPACT_PAWLS_COORDINATE_PRECISION = 1
 COMPACT_PAWLS_MAX_TOKENS_PER_PAGE = 100_000
 
