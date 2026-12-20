@@ -65,7 +65,8 @@ Format spec::
 from __future__ import annotations
 
 import logging
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, cast
 
 from doc_chipper.constants import (
     COMPACT_PAWLS_COORDINATE_PRECISION as PRECISION,
@@ -75,6 +76,12 @@ from doc_chipper.constants import (
 )
 from doc_chipper.constants import (
     COMPACT_PAWLS_VERSION,
+)
+from doc_chipper.types.dicts import (
+    CompactPawlsImageType,
+    CompactPawlsPageType,
+    CompactPawlsType,
+    PawlsPagePythonType,
 )
 
 logger = logging.getLogger(__name__)
@@ -114,7 +121,7 @@ def _round(value: float) -> float:
     return round(value, PRECISION)
 
 
-def _compact_token(token: dict[str, Any]) -> list:
+def _compact_token(token: Mapping[str, Any]) -> list[Any]:
     """Convert a single v1 token dict to a compact array.
 
     Text token: ``[x, y, w, h, "text"]``
@@ -129,10 +136,14 @@ def _compact_token(token: dict[str, Any]) -> list:
     ]
 
     if token.get("is_image"):
-        img_meta: dict[str, Any] = {}
-        for v1_key, v2_key in _IMAGE_KEY_MAP.items():
-            if v1_key in token and token[v1_key] is not None:
-                img_meta[v2_key] = token[v1_key]
+        img_meta = cast(
+            CompactPawlsImageType,
+            {
+                short: token[key]
+                for key, short in _IMAGE_KEY_MAP.items()
+                if token.get(key) is not None
+            },
+        )
         if img_meta:
             arr.append(img_meta)
 
@@ -140,8 +151,8 @@ def _compact_token(token: dict[str, Any]) -> list:
 
 
 def compact_pawls_pages(
-    pages: list[dict[str, Any]] | Any | None,
-) -> dict[str, Any] | Any | None:
+    pages: list[PawlsPagePythonType] | CompactPawlsType | None,
+) -> CompactPawlsType | list[PawlsPagePythonType] | None:
     """Convert v1 PAWLs pages to v2 compact format.
 
     Already-compact data is returned unchanged.  ``None`` is returned as-is.
@@ -165,7 +176,7 @@ def compact_pawls_pages(
     if not isinstance(pages, list):
         return pages
 
-    compact_pages: list[dict[str, Any]] = []
+    compact_pages: list[CompactPawlsPageType] = []
     for page_data in pages:
         if not isinstance(page_data, dict):
             continue
@@ -189,11 +200,16 @@ def compact_pawls_pages(
             return pages
 
         kept = [tok for tok in tokens if isinstance(tok, dict)]
-        compact_page: dict[str, Any] = {
-            "w": _round(float(page_info.get("width", 0))),
-            "h": _round(float(page_info.get("height", 0))),
-            "t": [_compact_token(tok) for tok in kept],
-        }
+        # The shared type models fixed-length JSON arrays with tuples.
+        # Keep lists here for Python callers that edit tokens in place.
+        compact_page = cast(
+            CompactPawlsPageType,
+            {
+                "w": _round(float(page_info.get("width", 0))),
+                "h": _round(float(page_info.get("height", 0))),
+                "t": [_compact_token(tok) for tok in kept],
+            },
+        )
         offsets = [
             tok["char_start"] if isinstance(tok.get("char_start"), int) else None for tok in kept
         ]
