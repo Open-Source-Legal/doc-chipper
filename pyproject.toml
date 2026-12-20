@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 authors = [{ name = "Open Source Legal" }]
-keywords = ["pdf", "parsing", "document-processing", "pawls", "docling", "opencontracts"]
+keywords = ["pdf", "parsing", "document-processing", "pawls", "docling", "opencontracts", "legal-ai", "legaltech"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Topic :: Text Processing",
